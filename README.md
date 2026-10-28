@@ -29,7 +29,7 @@ The project uses:
 - PMD 7.17.0 (via `maven-pmd-plugin` 3.28.0)
 - JaCoCo 0.8.14
 - JUnit 5, Mockito, AssertJ (test scope)
-- PostgreSQL (hosted on Supabase) as the production datastore; H2 (in-memory) for the automated test suite
+- PostgreSQL (hosted on Supabase) as the production datastore; H2 for default tests and PostgreSQL for the opt-in API integration suite
 - GitHub Actions for Continuous Integration
 
 Local environment used for the verification run documented below:
@@ -56,16 +56,16 @@ cd study-mate
 
 All six operations from the proposal are implemented, unit-tested, and API-tested in this iteration:
 
-| Operation | Method & Path | Owner |
-|---|---|---|
-| Health check | `GET /api/health` | — |
-| Register Student | `POST /api/students` | Kevin Chuang |
-| Register Study Preference | `POST /api/` | Ugorji Benjamin Barrah |
+| Operation | Method & Path                    | Owner |
+|---|----------------------------------|---|
+| Health check | `GET /api/health`                | — |
+| Register Student | `POST /api/students`             | Kevin Chuang |
+| Register Study Preference | `POST /api/`                     | Ugorji Benjamin Barrah |
 | Update / Get Study Preference | `PUT /api/{id}`, `GET /api/{id}` | Ugorji Benjamin Barrah |
-| Create Study Group | `POST /api/groups` | Hyunwoo Kim |
-| Find Compatible Study Groups | `GET /api/find?studentId={id}` | Hyunwoo Kang |
-| Join Study Group | `POST /api/join` | Hyunwoo Kang |
-| Leave Study Group | `POST /api/leave` | Ziyue Fang |
+| Create Study Group | `POST /api/groups`               | Hyunwoo Kim |
+| Find Compatible Study Groups | `GET /api/find?studentId={id}`   | Hyunwoo Kang |
+| Join Study Group | `POST /api/join`                 | Hyunwoo Kang |
+| Leave Study Group | `POST /api/leave`                | Ziyue Fang |
 
 Known limitations in this iteration:
 
@@ -383,6 +383,53 @@ Two complementary tools, both in the repo:
 
 Latest results: [reports/api-testing.md](reports/api-testing.md). All 38 live tests pass, as do 9/9 and 11/11 cURL cases.
 
+### PostgreSQL API integration tests
+
+The opt-in Maven profile `postgres-api` runs
+`api/PostgresStudyMateApiIt.java` with Maven Failsafe. It inherits the 38 live
+HTTP scenarios from `LiveStudyMateApiTests` and adds a JDBC metadata assertion
+that the database really is PostgreSQL, plus a registration/create/join/leave
+workflow with direct SQL verification of committed membership.
+No services or repositories are mocked. The test configuration is
+`study-mate/src/test/resources/application-postgres-api.properties`; the profile
+and Failsafe lifecycle are in `study-mate/pom.xml`.
+
+Use a dedicated test database and a role allowed to connect and create schemas.
+For example, if Docker is available:
+
+```bash
+docker run --rm --name studymate-postgres-tests \
+  -e POSTGRES_DB=studymate_test -e POSTGRES_USER=studymate_test \
+  -e POSTGRES_PASSWORD=test-password \
+  -p 127.0.0.1:5432:5432 postgres:17
+```
+
+Once PostgreSQL is ready, from `study-mate/`:
+
+```bash
+POSTGRES_TEST_URL=jdbc:postgresql://127.0.0.1:5432/studymate_test \
+POSTGRES_TEST_USERNAME=studymate_test \
+POSTGRES_TEST_PASSWORD=test-password \
+./mvnw -Ppostgres-api verify
+```
+
+The test URL and username are required; password defaults to empty for local
+trust-authenticated test servers. There is no fallback to H2 or production
+`DB_URL`. Do not use the production database. Each run creates a randomly named
+`api_test_*` schema and pins both Hibernate and the connection pool to it.
+Fixture resets affect only that schema, and `@AfterAll` drops it even if a test
+fails. An interrupted/killed JVM may leave a schema requiring manual cleanup.
+Hibernate fails startup on DDL errors. No production tables are migrated or
+reset. Stop the example container afterward with
+`docker stop studymate-postgres-tests`.
+
+`./mvnw verify` without the profile keeps the default H2 behavior. PostgreSQL
+integration results are under `study-mate/target/failsafe-reports/`, while the
+ordinary test results remain under `study-mate/target/surefire-reports/`.
+Do not use `-DskipTests` for a PostgreSQL verification run because it skips
+Failsafe too. The recorded PostgreSQL run is in
+[reports/postgresql-api-testing.md](reports/postgresql-api-testing.md).
+
 ### Test Coverage
 - **Tool:** JaCoCo (`jacoco-maven-plugin` 0.8.14), configured in `study-mate/pom.xml`; the report is generated during `./mvnw verify`.
 - **Result:** **91.01% branch coverage (162 of 178 branches)** over all main code, above the 55% target for this iteration (and the 80% target for the next one).
@@ -432,7 +479,7 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 - **Tool:** Checkstyle, via `maven-checkstyle-plugin` 3.6.0 (Checkstyle 9.3).
 - **Ruleset:** the bundled **`google_checks.xml`** (Google Java Style).
 - **Configuration:** `study-mate/pom.xml`. It checks both `src/main` and `src/test` (`includeTestSourceDirectory=true`) and counts every Google-style warning as a violation (`violationSeverity=warning`), so `./mvnw verify` fails unless the whole codebase is clean.
-- **Latest report:** [reports/checkstyle-report.txt](reports/checkstyle-report.txt) (summary) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml) (full output). **Result: 0 violations across all 34 Java files.**
+- **Latest report:** [reports/checkstyle-report.txt](reports/checkstyle-report.txt) (summary) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml) (full output). **Result: 0 violations across all 35 Java files.**
 - Code was formatted with google-java-format (via `com.spotify.fmt:fmt-maven-plugin`, which is not part of the build). To reformat after editing:
   ```bash
   ./mvnw com.spotify.fmt:fmt-maven-plugin:2.25:format
@@ -457,7 +504,7 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 **Workflow location:** `.github/workflows/ci.yml`.
 **Triggers:** every `push` and `pull_request` targeting `main`.
 
-The workflow spins up a real PostgreSQL 17 service container (matching the production Supabase engine version), waits for it to be healthy, then runs the full Maven verification (tests + Checkstyle + PMD + JaCoCo) against it:
+The workflow starts a PostgreSQL 17 service container and runs `./mvnw -Ppostgres-api verify`. Surefire runs the default 187 tests on H2, then Failsafe runs the PostgreSQL API integration suite against the service container. Both suites and the style/static checks must pass. See the PostgreSQL testing instructions in Section 6; the test database settings are separate from production `DB_*` settings.
 
 ```yaml
 name: CI
@@ -488,9 +535,9 @@ jobs:
           --health-retries=5
 
     env:
-      DB_URL: jdbc:postgresql://localhost:5432/studymate
-      DB_USERNAME: postgres
-      DB_PASSWORD: postgres
+      POSTGRES_TEST_URL: jdbc:postgresql://localhost:5432/studymate
+      POSTGRES_TEST_USERNAME: postgres
+      POSTGRES_TEST_PASSWORD: postgres
 
     steps:
       - name: Checkout repository
@@ -505,7 +552,7 @@ jobs:
 
       - name: Run Maven verify
         working-directory: study-mate
-        run: ./mvnw verify
+        run: ./mvnw -Ppostgres-api verify
 ```
 
 Workflow status and logs are visible from the repository's **Actions** tab.
@@ -538,9 +585,25 @@ No other third-party source code is copied into the repository. Libraries and to
 
 ## 11. Project Management
 
-Tasks for each team member are tracked with **GitHub Issues / GitHub Projects** on the repository (https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject). The owner of each component is listed in the table under [Authors / Team Members](#authors--team-members) and in [Section 1](#1-implementation-status-this-iteration--mvp), and every component was developed on its own branch and merged through a pull request.
+Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Projects** board:
 
-*(TODO before submission: add the Project board URL here and confirm the Mentor and Instructor have access.)*
+- **Project board:** [StudyMate — Iteration 1](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
+- **Issues:** https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues?q=is%3Aissue
+
+| Issue | Task | Owner |
+|---|---|---|
+| [#10](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/10) | Project setup: Spring Boot, PostgreSQL/Supabase, H2 test config, CI | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#11](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/11) | Find Compatible Study Groups (`GET /api/find`) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#12](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/12) | Register Student (`POST /api/students`) | Kevin Chuang (kchua220) |
+| [#13](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/13) | Join Study Group (`POST /api/join`) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#14](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/14) | Register / Update / Get Study Preference | Ugorji Benjamin Barrah (ubb2000) |
+| [#15](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/15) | Create Study Group (`POST /api/groups`) | Hyunwoo Kim (hywkim-brian) |
+| [#16](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/16) | Leave Study Group (`POST /api/leave`) | Ziyue Fang (Tobbs2005) |
+| [#17](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/17) | Iteration 1 cleanup: Checkstyle, preference 404 fixes, reports | Ziyue Fang (Tobbs2005) |
+| [#18](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/18) | Document AI usage for every component | All members |
+| [#19](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/19) | Tag the first-iteration release on `main` | All members |
+
+Every component was developed on its own branch and merged into `main` through a pull request.
 
 ---
 
@@ -564,13 +627,13 @@ Tasks for each team member are tracked with **GitHub Issues / GitHub Projects** 
 - "Based on the code I wrote and Postgres DB instance write Curl Command" (while doing this, Claude found and fixed the bugs listed above)
 - "Refine README in more formal and structured way"
 
-**All AI-authored or AI-debugged code is marked inline with a comment** (e.g., `// AI-generated (Claude Code)` / `// AI-fixed (Claude Code)`) at the top of each affected file or at the specific changed lines, including test code (`ApiControllerTest.java`, the updated `joinGroup` test in `StudyGroupServiceTest.java`), so changes are traceable even after manual review/edits.
+**Claude attribution:** AI-authored or AI-debugged portions described in this Claude section are marked inline with a comment (e.g., `// AI-generated (Claude Code)` / `// AI-fixed (Claude Code)`) at the top of each affected file or at the specific changed lines, including test code (`ApiControllerTest.java`, the updated `joinGroup` test in `StudyGroupServiceTest.java`), so changes are traceable even after manual review/edits.
 
 **Estimated token usage (this component, this session):** ~400,000–600,000 tokens (combined input + output, including tool/command output consumed as context). This is a rough self-reported estimate based on session length and complexity, not an exact billing figure — for the precise number, pull actual usage from the Claude Code session cost report (`/cost`) or the Anthropic Console usage dashboard tied to the account used.
 
 ### Leave Study Group component (Ziyue Fang)
 
-**Tool used:** Claude (Anthropic), Cowork mode, model Claude Opus 5.5, via Ziyue Fang's Claude account.
+**Tool used:** Claude (Anthropic), model Claude Opus 5.5, via Ziyue Fang's Claude account.
 
 **What it generated (all reviewed by Ziyue Fang and marked inline with `AI-generated` comments, following the team convention):**
 - `POST /api/leave` handler in `ApiController.java` and `StudyGroupService.leaveGroup()`.
@@ -578,8 +641,115 @@ Tasks for each team member are tracked with **GitHub Issues / GitHub Projects** 
 - `controller/LeaveStudyGroupControllerTest.java` and the `leaveGroup` tests at the end of `service/StudyGroupServiceTest.java`.
 - `scripts/api-test-leave.sh`.
 - The `/api/leave` parts of this README, plus the `NON_KEYWORDS=YEAR,DAY` fix to the local H2 run command (found while running the API tests).
+- The preference 404 fix: `POST /api/`, `PUT /api/{id}` and `GET /api/{id}` now return 404 for a missing student or preference (and 400 for a body without an id) instead of a 500, and `POST /api/` now works over HTTP. Changes are in `PreferenceService.java` and the three preference handlers in `ApiController.java`, with new tests in `PreferenceServiceTest.java` and `LiveStudyMateApiTests.java`.
+- The identity counter restart in `src/test/resources/local-seed.sql`, so new students and groups can be created on the local H2 instance.
+- The Checkstyle cleanup (commit `ffa913c`): reformatting every main and test source file to Google Java Style, adding missing class Javadoc, and replacing star imports. These changes are formatting and Javadoc only and don't change behavior, so those files aren't marked line by line. The `pom.xml` setting that makes any Checkstyle warning fail the build is marked.
 
-**Representative prompt:** "Implement my part (Leave Study Group): entity/repository/service logic, the endpoint, validation, failure cases, idempotency, unit tests with mocks, API tests, and the README section."
+**Prompts used:**
+
+1. Understand first: "Read the `harry/matching` branch, especially `/api/join`, `StudyGroupService.joinGroup()`, the entities and tests. Summarize the conventions I should follow and which tables and columns leaving a group touches. Don't write code yet."
+2. Design the contract: "Propose the API contract for Leave Study Group: method/path, request body and status codes. List every failure case (student or group missing, not a member, owner leaving, last member, repeated requests) with a status code for each, and justify 400 vs 404 vs 403. Keep it consistent with `/api/join`."
+3. Implement in steps: "Implement the DTO and `leaveGroup()` service first, then the controller, based on the contract we agreed on. Make sure the membership change actually persists (join had a missing `save()` bug). Show me the diff after each step."
+4. Test deliberately: "Write a test plan covering every failure case, then implement unit tests (mocked repos, MockMvc) and a cURL script that checks the row is really gone. Run `./mvnw verify` and report any uncovered branches."
+5. Review and document: "Review your code as a strict reviewer (races, error consistency, Checkstyle/PMD). Then split the work into commits that each compile, write the README section in the `/api/join` format, and list the open questions I should bring to the team."
+6. Bug check and Checkstyle fixes: "Now that every component is merged, run each endpoint over HTTP against the local H2 instance and list anything that returns a 500 or doesn't match the README. Fix the bugs you find with a failing test first. Then make the whole codebase, including tests, Checkstyle-clean under Google style without changing behavior, and make `./mvnw verify` fail on any Checkstyle warning."
+
+**Token usage (this component):** about 6,000,000 tokens total (input + output) across all of the prompts above.
+
+1. Understand first: "Read the `harry/matching` branch, especially `/api/join`, `StudyGroupService.joinGroup()`, the entities and tests. Summarize the conventions I should follow and which tables and columns leaving a group touches. Don't write code yet."
+2. Design the contract: "Propose the API contract for Leave Study Group: method/path, request body and status codes. List every failure case (student or group missing, not a member, owner leaving, last member, repeated requests) with a status code for each, and justify 400 vs 404 vs 403. Keep it consistent with `/api/join`."
+3. Implement in steps: "Implement the DTO and `leaveGroup()` service first, then the controller, based on the contract we agreed on. Make sure the membership change actually persists (join had a missing `save()` bug). Show me the diff after each step."
+4. Test deliberately: "Write a test plan covering every failure case, then implement unit tests (mocked repos, MockMvc) and a cURL script that checks the row is really gone. Run `./mvnw verify` and report any uncovered branches."
+5. Review and document: "Review your code as a strict reviewer (races, error consistency, Checkstyle/PMD). Then split the work into commits that each compile, write the README section in the `/api/join` format, and list the open questions I should bring to the team."
+6. Bug check and Checkstyle fixes: "Now that every component is merged, run each endpoint over HTTP against the local H2 instance and list anything that returns a 500 or doesn't match the README. Fix the bugs you find with a failing test first. Then make the whole codebase, including tests, Checkstyle-clean under Google style without changing behavior, and make `./mvnw verify` fail on any Checkstyle warning."
+
+**Token usage (this component):** about 6,000,000 tokens total (input + output) across all of the prompts above.
+
+
+
+### Create Study Group component (Hyunwoo Kim)
+
+**Tool used:** OpenAI Codex through the Codex application.
+
+**What it generated (marked inline with `AI-generated` ):**
+
+- `POST /api/groups` handler in `ApiController.java`, including request handling and HTTP error responses.
+- Group-creation logic in `StudyGroupService`, including input validation, creator membership, and database persistence.
+- `request/CreateStudyGroupRequest.java`, defining accepted input fields and rejecting server-controlled fields.
+- `request/CreateStudyGroupRequestTests.java`, `service/StudyGroupCreationTests.java`, and `controller/StudyGroupCreationApiTests.java`.
+- `api/LiveStudyMateApiTests.java`, exercising endpoints through HTTP and checking saved data.
+- `api/PostgresStudyMateApiIt.java`, PostgreSQL test configuration, and Maven/CI settings for running API tests against PostgreSQL.
+- README documentation covering endpoint inputs, outputs, status codes, side effects, example requests, and test instructions.
+
+**Representative example prompts:**
+
+- “Create a request class for study-group creation. Accept the group name, course, capacity, schedules, study styles, meeting mode, and creator ID. Reject server-controlled fields.”
+- “Implement group creation in `StudyGroupService`. Validate the input, add the creator as the first member, and save the group.”
+- “Add `POST /api/groups` to `ApiController`, following our existing conventions. Return appropriate success and error responses.”
+- “Isolate each PostgreSQL test run in a temporary schema and remove it afterward.”
+- “Document the endpoint’s inputs, outputs, errors, side effects, and example usage in the README.”
+
+**Illustrative token usage:** 100,000-200,000 tokens. 
+
+### Register Student component (Kevin Chuang)
+
+**Tool used:** OpenAI Codex through the Codex application.
+
+**What it helped generate and debug (marked inline as AI-assisted):**
+
+- `POST /api/students` handler in `ApiController.java`, including request validation and HTTP response handling.
+- Student registration logic in `StudentService.java`, including input validation, duplicate student ID detection, unique API key generation, and database persistence.
+- `dto/RegisterStudentRequest.java` and `dto/RegisterStudentResponse.java`, defining the registration request and response structures.
+- `service/StudentServiceTest.java`, including unit tests for registration validation, duplicate detection, and successful registration.
+- `RegisterStudentIntegrationTest.java`, testing the registration endpoint using MockMvc and an H2 in-memory database.
+- Registration-related tests in `ApiControllerTest.java`.
+- README documentation covering endpoint inputs, outputs, HTTP status codes, and example requests.
+
+**Representative example prompts:**
+
+- "Implement a student registration endpoint using Spring Boot that accepts student information, validates required fields, and saves the student to the database."
+- "Add duplicate student ID detection and generate a unique API key for each newly registered student."
+- "Create request and response DTOs for student registration instead of returning the JPA entity directly."
+- "Write unit tests for the student registration service, including successful registration, invalid input, and duplicate student IDs."
+- "Add integration tests using MockMvc and H2 to verify the registration endpoint returns the correct HTTP status codes."
+- "Help debug the H2 test database error caused by reserved SQL keywords."
+- "Document the student registration endpoint in the README, including inputs, outputs, error responses, and example requests."
+
+**Estimated token usage:** Not available; exact usage was not tracked.
+
+### Study Preference component (Ugorji Benjamin Barrah)
+
+**Tool used:** Claude (Anthropic), via the Claude app (model: Claude Opus 5.5), accessed through Ugo Barrah's Claude account.
+
+**How it was used (this component — Add / Update / Get Study Preferences):**
+
+* Wrote most of the unit tests for this component, including the preference-endpoint tests (`POST /api/`, `PUT /api/{id}`, `GET /api/{id}`) in `study-mate/src/test/java/com/studymate/controller/ApiControllerTest.java`, following the existing Mockito Arrange/Act/Assert patterns
+
+* Helped debug errors in `PreferenceService.java`, `ApiController.java`, and the `Preference` entity found while building and manually testing the endpoints:
+   * **Spring wiring and repository typing:** the controller and service created their dependencies with `new` instead of constructor injection, a `final` field had no constructor to set it, and `PreferenceRepository` extended a raw `JpaRepository` (no `<Preference, Long>`), so `save()` returned `Object`. Fixed with constructor injection (`@AllArgsConstructor`) and the correct generics.
+   * **`Optional` handling in update/get:** `findById()` returns `Optional<Preference>`, which was assigned directly to a `Preference`. Fixed with `.orElseThrow(...)`. The update also stopped modifying the primary key, which would have caused a Hibernate "identifier altered" error.
+   * **Linking `Preference` to `Student` with a shared primary key:** `Student`'s `mappedBy = "student"` pointed to a field that didn't exist, and the relationship annotations were attached to the wrong field (`school`). Fixed with a `@OneToOne` + `@MapsId` `student` field, `@JsonIgnore` to prevent JSON infinite recursion, and setting the `Student` in `addStudentStudyPreferences()` before saving.
+   * **CI `./mvnw verify` failures:** the app ran locally, but CI failed on PMD violations (unused and duplicate imports in `ApiController.java`, `PreferenceService.java`, and `Preference.java`). Fixed by removing them and running `./mvnw clean verify` locally before pushing.
+* Helped draft the Javadoc comments for the preference service methods and the API Reference entries for the three preference endpoints in this README.
+
+**Representative prompts used:**
+
+* "What is wrong with my project from seeing this error code?" (with the Maven / Spring stack trace pasted)
+* "Add tests in this format for the other 3 API controller tests."
+
+All AI-authored or AI-debugged code in this component is marked inline with the same comment markers used elsewhere in this README (e.g., `// AI-generated (Claude)` / `// AI-fixed (Claude)`), at the top of each affected file or at the specific changed lines, including test code in `ApiControllerTest.java`, so changes remain traceable after manual review and edits.
+
+**Estimated token usage (this component):** ~150,000–250,000 tokens (combined input + output of the conversation). This is a rough self-reported estimate based on conversation length, not an exact billing figure. Actual processed tokens are higher, because earlier conversation context is re-read on each turn.
+
+### Token usage summary
+
+| Member | Component | Tool                                    | Total tokens |
+|---|---|-----------------------------------------|--|
+| Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
+| Ziyue Fang | Leave Study Group, iteration 1 fixes | Claude Opus 5.5 (Anthropic)             | ~6,000,000 |
+| Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
+| Kevin Chuang | Register Student | OpenAI Codex                            | ~100,000–200,000 |
+| Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (self-reported estimate) |
 
 ---
 
