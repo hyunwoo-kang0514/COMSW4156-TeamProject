@@ -109,17 +109,21 @@ Liveness check.
 | **Side effects** | None. |
 
 ### `POST /api/students` — Register Student
-Registers a new student and generates their API key.
+
+Registers one student and issues their API key.
 
 | | |
 |---|---|
-| **Headers** | `Content-Type: application/json` (no API key) |
-| **Body** | `{"studentId": "ab1234", "name": "Alex", "email": "alex@example.com", "school": "Columbia", "major": "Computer Science", "year": 3}` — every string must be non-blank and `year` must be ≥ 1. |
-| **Success** | `201 Created` — `{"id": 3, "studentId": "ab1234", "name": "Alex", "email": "...", "school": "Columbia", "major": "Computer Science", "year": 3, "apiKey": "f376fee4-..."}`. `id` is the numeric database id used by every other endpoint; `apiKey` is a random UUID. |
-| **Errors** | `400` — a required field is missing/blank or `year` ≤ 0 (plain-text body `Invalid student information`).<br>`409 Conflict` — `studentId` is already registered (plain-text body `Student ID already registered`). |
-| **Side effects** | Inserts one `student` row with a unique API key. |
-| **Call order** | First call for any new student. Nothing else can be called on their behalf until they have a key. |
-| **Idempotent?** | No — a repeat returns `409` and creates nothing. |
+| **Headers** | `Content-Type: application/json`. Registration requires no `X-API-KEY`. |
+| **Request** | `{"studentId":"ab1234","name":"Alex","email":"alex@example.com","school":"Columbia","major":"Computer Science","year":3}` |
+| **Validation** | `studentId`, `name`, `email`, `school`, and `major` are required non-blank strings of at most 255 Unicode code points each. Values are stored as supplied. Email has no format or uniqueness check. `studentId` must be unique. Send `year` as a positive JSON integer from 1 to 2,147,483,647. |
+| **Success** | `201 Created` with JSON properties `id`, `studentId`, `name`, `email`, `school`, `major`, `year`, and `apiKey`. The database generates numeric `id`, and the service generates a unique UUID v4 `apiKey`. |
+| **`400 Bad Request`** | Field validation returns plain text `Invalid student information`. Spring rejects a missing, null, malformed, or unbindable body before the handler runs. This includes an explicit JSON `null` for `year`. |
+| **`409 Conflict`** | An existing `studentId`, including the losing request in a concurrent duplicate registration, returns plain text `Student ID already registered`. |
+| **`415 Unsupported Media Type`** | A request with a body must use a supported JSON content type. |
+| **`500 Internal Server Error`** | An unexpected persistence or server failure. |
+| **Persistence** | Success commits one student row. Validation and duplicate rejections leave it unchanged. A repeat registration returns `409`. |
+| **Call order** | Register first and retain the returned `id` and `apiKey`. Send the key as `X-API-KEY` on authenticated requests. Use the numeric `id` where a downstream endpoint expects a student database ID. Register study preferences with `POST /api/` before calling `GET /api/find` for that student. |
 
 ### `POST /api/` — Register Study Preference
 Registers (or replaces) the study preference of an existing student.
@@ -369,27 +373,28 @@ Fails if any test fails, if Checkstyle finds a single violation, or if PMD finds
 | `service/StudyGroupCreationTests.java` | Group creation rules, defaults, and save failures | 40 | Repository and `StudentService` mocked |
 | `service/StudyGroupServiceTest.java` | Membership: `isMember`, `canJoin`, `joinGroup`, `leaveGroup` | 15 | Repository mocked |
 | `service/PreferenceServiceTest.java` | Preference create/update/get and not-found cases | 10 | Repositories mocked |
-| `service/StudentServiceTest.java` | Student lookup and registration validation | 4 | Repository mocked |
+| `service/StudentServiceTest.java` | Student lookup and registration validation | 31 | Repository mocked |
 | `service/MatchingServiceTest.java` | Scoring and ranking | 3 | `StudyGroupService` mocked |
 | `service/StudyMateApiServiceTest.java` | API-key validation | 1 | Repository mocked |
-| `RegisterStudentIntegrationTest.java` | Register Student through the full Spring context | 3 | None (H2) |
+| `RegisterStudentIntegrationTest.java` | Register Student through the full Spring context | 43 | None (H2) |
 | `StudyMateApplicationTests.java` | Spring context loads | 1 | None |
 
 ### API Testing
 Two complementary tools, both in the repo:
 
-1. **JUnit + Java `HttpClient` live suite** — `study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java` (38 tests). It starts the whole application on a random localhost port and sends real HTTP requests. Nothing is mocked: services, repositories, JSON handling, and transactions are real, on an isolated in-memory H2 database (`study-mate/src/test/resources/application-api.properties`). Each test resets the database, seeds the student it needs, and re-reads saved data in a separate transaction to prove the change was committed. It covers health, group creation (success, repeats, every 400/401/404/415 case, and "nothing saved" on rejection), preference create/read/update and their 404s, and matching (ranking, empty results, and every exclusion rule). It runs as part of `./mvnw test`.
+1. **JUnit + Java `HttpClient` live suite** — `study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java` (39 tests). It starts the whole application on a random localhost port and sends real HTTP requests. Nothing is mocked: services, repositories, JSON handling, and transactions are real, on an isolated in-memory H2 database (`study-mate/src/test/resources/application-api.properties`). Each test resets the database, seeds the student it needs, and re-reads saved data in a separate transaction to prove the change was committed. It covers health, group creation (success, repeats, every 400/401/404/415 case, and "nothing saved" on rejection), preference create/read/update and their 404s, and matching (ranking, empty results, and every exclusion rule). It runs as part of `./mvnw test`.
 2. **cURL scripts** — `study-mate/scripts/api-test-find-join.sh` (9 cases: find/join success, both idempotency cases, 400/401/404) and `study-mate/scripts/api-test-leave.sh` (11 cases: join then leave, idempotent retry, 400/401/403/404). They run against a running server (Section 5) using the fixture data in `study-mate/src/test/resources/local-seed.sql`.
 
-Latest results: [reports/api-testing.md](reports/api-testing.md). All 38 live tests pass, as do 9/9 and 11/11 cURL cases.
+The [iteration 1 API report](reports/api-testing.md) records 38 live tests and the cURL runs. See the registration verification below for the current live-suite result.
 
 ### PostgreSQL API integration tests
 
 The opt-in Maven profile `postgres-api` runs
-`api/PostgresStudyMateApiIt.java` with Maven Failsafe. It inherits the 38 live
+`api/PostgresStudyMateApiIt.java` with Maven Failsafe. It inherits the 39 live
 HTTP scenarios from `LiveStudyMateApiTests` and adds a JDBC metadata assertion
 that the database really is PostgreSQL, plus a registration/create/join/leave
-workflow with direct SQL verification of committed membership.
+workflow with direct SQL verification of committed membership. It also runs
+PostgreSQL-specific registration concurrency and column-boundary tests.
 No services or repositories are mocked. The test configuration is
 `study-mate/src/test/resources/application-postgres-api.properties`; the profile
 and Failsafe lifecycle are in `study-mate/pom.xml`.
@@ -445,6 +450,44 @@ Failsafe too. The recorded PostgreSQL run is in
 - The local H2 seed did not advance the id counters, so registering a student or creating a group on the demo database failed with a primary-key error; the seed now restarts the counters.
 
 ---
+
+### Register Student testing (Iteration 2)
+
+| Test class | Scope and dependencies |
+|---|---|
+| `StudentServiceTest` | JUnit unit and class tests run the real service with a shared `Student` fixture and a Mockito repository. They isolate validation, lookup, duplicate detection, key generation and retry, and save behavior. |
+| `ApiControllerTest` | JUnit controller class tests pass a real request DTO to the controller with mocked services. They capture the mapped student and verify the complete response DTO and error mappings. |
+| `RegisterStudentIntegrationTest` | MockMvc API and internal integration tests use real JSON binding, controller, service, JPA repository, and H2. Each test rolls back its transaction. |
+| `LiveStudyMateApiTests` | Real HTTP to a random-port server with H2. Shared setup resets and seeds records. Two independent clients submit distinct IDs concurrently using the same email. Both return `201` with distinct IDs and keys. A later transaction reads the committed rows; a duplicate retry returns `409` and preserves the original row. |
+| `PostgresStudyMateApiIt` | External integration uses real HTTP, JPA, PostgreSQL, and JDBC assertions in a disposable schema. It reruns the live H2 scenarios against PostgreSQL and adds database-specific cases. `registrationJoinAndLeaveCommitOverHttp` uses both issued keys in subsequent API calls. The suite drops its schema afterward. |
+
+#### Equivalence partitions and boundaries
+
+The five text-field rows below apply independently to `studentId`, `name`, `email`, `school`, and `major`. Except in whole-body cases, tests vary one input while keeping the others valid.
+
+| Input / partition | Expected result | Test class and method |
+|---|---|---|
+| Text with valid content, including a single character, surrounding whitespace, and an email without a required format | `201`; supplied values are returned | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentAcceptsNonBlankTextWithoutFormattingRules` |
+| Text missing, explicit null, empty (length 0), or whitespace-only | Plain-text `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithInvalidTextField`; `StudentServiceTest.registerStudentWithInvalidTextField` covers null, empty, and whitespace without a repository call |
+| Text supplied as an array | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableTextField` |
+| Text at 254, 255, and 256 characters | `201`, `201`, `400` respectively; overflow saves no row | `PostgresStudyMateApiIt.registrationAtPostgresTextColumnBoundaries`; `StudentServiceTest.registerStudentWithInvalidTextField` covers overflow before any repository call |
+| `name` at 255 and 256 supplementary Unicode code points | `201` and `400` respectively | `PostgresStudyMateApiIt.registrationCountsUnicodeCodePointsAtTextBoundary` |
+| Unused ID, registered ID, and concurrent requests for the same unused ID | `201`, `409`, and one `201` plus one `409` with one committed row | `StudentServiceTest.registerStudentSuccess`, `registerStudentWithDuplicateId`; `RegisterStudentIntegrationTest.registerStudentDuplicateId`; `PostgresStudyMateApiIt.concurrentRegistrationsOfSameIdReturnCreatedAndConflict` |
+| Distinct IDs, shared email, simultaneous independent clients | Both `201` with distinct UUIDs and committed rows; a retry returns `409` | `LiveStudyMateApiTests.independentClientsRegisterConcurrentlyAndCommitDistinctKeys` (H2 and PostgreSQL) |
+| `year` at 1, 2, and `Integer.MAX_VALUE` | Accepted and echoed | `StudentServiceTest.registerStudentSuccess`; `RegisterStudentIntegrationTest.registerStudentSuccess` |
+| `year` at `Integer.MIN_VALUE`, −1, and 0; omitted JSON `year` | Service rejects non-positive values. Omitted JSON `year` defaults to 0. | `StudentServiceTest.registerStudentWithNonPositiveYear`; `RegisterStudentIntegrationTest.registerStudentWithNonPositiveYear`, `registerStudentWithMissingYear` |
+| `year` explicitly null, nonnumeric, or immediately outside either signed 32-bit boundary | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableYear` |
+| Null service argument; absent, JSON null, malformed, or array request body | Service rejects null; Spring rejects unreadable HTTP input with `400` | `StudentServiceTest.registerStudentWithNullStudent`; `RegisterStudentIntegrationTest.registerStudentWithUnreadableBody` |
+| JSON content type with no API key; body with missing or plain-text content type | JSON succeeds for valid data; unsupported media returns `415` with no row | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentRejectsUnsupportedContentType` |
+| Generated key unused or already present; lookup ID found or missing | Save a UUID v4; retry on key collision; lookup returns a student or null | `StudentServiceTest.registerStudentSuccess`, `registerStudentRetriesWhenGeneratedKeyAlreadyExists`, `findStudentByIdReturnsStoredStudent`, `findStudentByIdReturnsNullForUnknownId` |
+| Controller receives a saved student, a validation error, or a duplicate error | Full JSON mapping with `201`, validation `400`, or duplicate `409` | `ApiControllerTest.registerStudentSuccessReturnsCreated`, `registerStudentWithInvalidInformationReturnsBadRequest`, `registerStudentWithDuplicateIdReturnsConflict` |
+| Database rejects an unrelated unique constraint | `500`; no second row | `PostgresStudyMateApiIt.registrationDoesNotTranslateUnrelatedUniqueConstraint` |
+
+#### Registration defects and verification
+
+- **Concurrent duplicate.** In a PostgreSQL transaction, hold a `SHARE` lock on `student`, submit the same ID twice, wait until both inserts request a blocked `RowExclusiveLock`, and release the lock. Both requests passed the pre-insert lookup and one insert failed with SQLSTATE `23505`. The old handler returned `500` for the loser. The service now identifies the violated single-column `student_id` unique constraint and uses the established `409` response. The same-ID and unrelated-constraint tests above reproduce both decisions.
+- **Column overflow.** Submit 254, 255, then 256 characters for each text field using distinct IDs. The old validation checked only blank values. PostgreSQL rejected overflow with SQLSTATE `22001`, which became `500`. The service now checks Unicode code-point length before persistence and returns `400 Invalid student information`. The PostgreSQL boundary tests confirm acceptance below and at the limit and zero inserts above it.
+- **Analysis.** Both defects were discovered through PostgreSQL integration tests. Checkstyle and PMD reported zero violations. See the [pre-fix reproduction](reports/register-student-t4/reproduction.txt) and [clean verification results](reports/register-student-t4/verification.txt).
 
 ## 7. Manual End-to-End Verification (against real Postgres/Supabase)
 
@@ -504,7 +547,7 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 **Workflow location:** `.github/workflows/ci.yml`.
 **Triggers:** every `push` and `pull_request` targeting `main`.
 
-The workflow starts a PostgreSQL 17 service container and runs `./mvnw -Ppostgres-api verify`. Surefire runs the default 187 tests on H2, then Failsafe runs the PostgreSQL API integration suite against the service container. Both suites and the style/static checks must pass. See the PostgreSQL testing instructions in Section 6; the test database settings are separate from production `DB_*` settings.
+The workflow starts a PostgreSQL 17 service container and runs `./mvnw -Ppostgres-api verify`. Surefire runs the unit and H2 suites, then Failsafe runs the PostgreSQL API integration suite against the service container. Both suites and the style/static checks must pass. See the PostgreSQL testing instructions in Section 6; the test database settings are separate from production `DB_*` settings.
 
 ```yaml
 name: CI
@@ -693,29 +736,20 @@ Every component was developed on its own branch and merged into `main` through a
 
 ### Register Student component (Kevin Chuang)
 
-**Tool used:** OpenAI Codex through the Codex application.
+**Tool used:** OpenAI Codex through the Codex application, with Git, Maven, JUnit, PostgreSQL, JaCoCo, Checkstyle, and PMD for inspection and verification.
 
-**What it helped generate and debug (marked inline as AI-assisted):**
+- **Iteration 1:** Codex assisted with the controller, registration DTOs and service, Mockito and MockMvc/H2 tests, H2 configuration debugging, and the API reference.
+- **Iteration 2:** Codex reviewed the branch and test baseline, extended the existing test classes, reproduced both PostgreSQL defects, edited the service and repository, ran clean verification, and drafted the registration documentation. The relevant code and test sections carry inline Codex attribution.
 
-- `POST /api/students` handler in `ApiController.java`, including request validation and HTTP response handling.
-- Student registration logic in `StudentService.java`, including input validation, duplicate student ID detection, unique API key generation, and database persistence.
-- `dto/RegisterStudentRequest.java` and `dto/RegisterStudentResponse.java`, defining the registration request and response structures.
-- `service/StudentServiceTest.java`, including unit tests for registration validation, duplicate detection, and successful registration.
-- `RegisterStudentIntegrationTest.java`, testing the registration endpoint using MockMvc and an H2 in-memory database.
-- Registration-related tests in `ApiControllerTest.java`.
-- README documentation covering endpoint inputs, outputs, HTTP status codes, and example requests.
+**Representative prompts**
 
-**Representative example prompts:**
+- “Create request and response DTOs for student registration instead of returning the JPA entity directly.”
+- “Cover missing, null, empty, whitespace-only, invalid, and duplicate inputs according to the actual API contract.”
+- “Verify whether two simultaneous requests can both pass the duplicate check and cause one request to return 500 instead of 409. Use a reliable synchronization mechanism rather than relying solely on timing.”
+- “Verify that 254 and 255 characters remain accepted and 256 characters are rejected with 400 for each affected field.”
+- “Document all RegisterStudent equivalence partitions and boundary cases. Map each partition to the actual test class and method.”
 
-- "Implement a student registration endpoint using Spring Boot that accepts student information, validates required fields, and saves the student to the database."
-- "Add duplicate student ID detection and generate a unique API key for each newly registered student."
-- "Create request and response DTOs for student registration instead of returning the JPA entity directly."
-- "Write unit tests for the student registration service, including successful registration, invalid input, and duplicate student IDs."
-- "Add integration tests using MockMvc and H2 to verify the registration endpoint returns the correct HTTP status codes."
-- "Help debug the H2 test database error caused by reserved SQL keywords."
-- "Document the student registration endpoint in the README, including inputs, outputs, error responses, and example requests."
-
-**Estimated token usage:** Not available; exact usage was not tracked.
+**Total token usage:** Unavailable. The Codex session did not provide a verified total for these contributions.
 
 ### Study Preference component (Ugorji Benjamin Barrah)
 
@@ -748,14 +782,16 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
 | Ziyue Fang | Leave Study Group, iteration 1 fixes | Claude Opus 5.5 (Anthropic)             | ~6,000,000 |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
-| Kevin Chuang | Register Student | OpenAI Codex                            | ~100,000–200,000 |
+| Kevin Chuang | Register Student | OpenAI Codex | Unavailable |
 | Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (self-reported estimate) |
 
 ---
 
 ## 13. Final Verification
 
-Run from `study-mate/` with every component merged:
+See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the latest PostgreSQL-profile run and before/after reports.
+
+Iteration 1 project-wide record, run from `study-mate/` with every component merged:
 
 ```text
 ./mvnw verify
