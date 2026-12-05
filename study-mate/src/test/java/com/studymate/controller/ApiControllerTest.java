@@ -28,6 +28,7 @@ import java.util.NoSuchElementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -442,6 +443,7 @@ public class ApiControllerTest {
 
   // ---------- POST /api/students : registerStudent ----------
 
+  // AI-modified (OpenAI Codex): request, response, and error mapping assertions.
   @Test
   void registerStudentSuccessReturnsCreated() {
     // Arrange
@@ -464,10 +466,26 @@ public class ApiControllerTest {
 
     RegisterStudentResponse body = (RegisterStudentResponse) response.getBody();
 
+    assertThat(body.getId()).isEqualTo(student.getId());
     assertThat(body.getStudentId()).isEqualTo(student.getStudentId());
     assertThat(body.getName()).isEqualTo(student.getName());
     assertThat(body.getApiKey()).isEqualTo(student.getApiKey());
-    verify(studentService).registerStudent(any(Student.class));
+    assertThat(body.getEmail()).isEqualTo(student.getEmail());
+    assertThat(body.getSchool()).isEqualTo(student.getSchool());
+    assertThat(body.getMajor()).isEqualTo(student.getMajor());
+    assertThat(body.getYear()).isEqualTo(student.getYear());
+
+    ArgumentCaptor<Student> captured = ArgumentCaptor.forClass(Student.class);
+    verify(studentService).registerStudent(captured.capture());
+    Student submitted = captured.getValue();
+    assertThat(submitted.getStudentId()).isEqualTo(request.getStudentId());
+    assertThat(submitted.getName()).isEqualTo(request.getName());
+    assertThat(submitted.getEmail()).isEqualTo(request.getEmail());
+    assertThat(submitted.getSchool()).isEqualTo(request.getSchool());
+    assertThat(submitted.getMajor()).isEqualTo(request.getMajor());
+    assertThat(submitted.getYear()).isEqualTo(request.getYear());
+    assertThat(submitted.getId()).isNull();
+    assertThat(submitted.getApiKey()).isNull();
   }
 
   @Test
@@ -484,6 +502,7 @@ public class ApiControllerTest {
 
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getBody()).isEqualTo("Invalid student information");
   }
 
   @Test
@@ -500,5 +519,6 @@ public class ApiControllerTest {
 
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(response.getBody()).isEqualTo("Student ID already registered");
   }
 }

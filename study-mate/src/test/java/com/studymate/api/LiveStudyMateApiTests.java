@@ -21,6 +21,8 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -389,6 +391,69 @@ class LiveStudyMateApiTests {
     return JSON.readTree(response.body()).get("groupId").asLong();
   }
 
+  // AI-generated (OpenAI Codex): concurrent registration and committed student checks.
+  @Test
+  void independentClientsRegisterConcurrentlyAndCommitDistinctKeys() throws Exception {
+    long before = students.count();
+    HttpClient secondClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    HttpRequest firstRequest = registrationRequest("client-one");
+    HttpRequest secondRequest = registrationRequest("client-two");
+
+    var first = HTTP.sendAsync(firstRequest, HttpResponse.BodyHandlers.ofString());
+    var second = secondClient.sendAsync(secondRequest, HttpResponse.BodyHandlers.ofString());
+    HttpResponse<String> firstResponse = first.get(15, TimeUnit.SECONDS);
+    JsonNode firstStudent = assertCommittedRegistration(firstResponse, "client-one");
+    JsonNode secondStudent =
+        assertCommittedRegistration(second.get(15, TimeUnit.SECONDS), "client-two");
+
+    assertNotEquals(firstStudent.get("id"), secondStudent.get("id"));
+    assertNotEquals(firstStudent.get("apiKey"), secondStudent.get("apiKey"));
+    assertEquals(before + 2, students.count());
+
+    HttpResponse<String> duplicate =
+        secondClient.send(firstRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(409, duplicate.statusCode(), duplicate.body());
+    assertEquals("Student ID already registered", duplicate.body());
+    assertEquals(before + 2, students.count());
+    assertCommittedRegistration(firstResponse, "client-one");
+  }
+
+  private HttpRequest registrationRequest(String studentId) {
+    String body =
+        JSON.createObjectNode()
+            .put("studentId", studentId)
+            .put("name", "Live Student")
+            .put("email", "shared@example.test")
+            .put("school", "Columbia")
+            .put("major", "Computer Science")
+            .put("year", 2)
+            .toString();
+    return buildRequest("POST", "/api/students", body, null, "application/json");
+  }
+
+  private JsonNode assertCommittedRegistration(HttpResponse<String> response, String studentId) {
+    assertEquals(201, response.statusCode(), response.body());
+    JsonNode body = JSON.readTree(response.body());
+    long id = body.get("id").asLong();
+    String key = body.get("apiKey").asString();
+    assertEquals(studentId, body.get("studentId").asString());
+    assertEquals(4, UUID.fromString(key).version());
+
+    transactions.executeWithoutResult(
+        status -> {
+          Student saved = students.findById(id).orElseThrow();
+          assertEquals(studentId, saved.getStudentId());
+          assertEquals(key, saved.getApiKey());
+          assertEquals("Live Student", saved.getName());
+          assertEquals("shared@example.test", saved.getEmail());
+          assertEquals("Columbia", saved.getSchool());
+          assertEquals("Computer Science", saved.getMajor());
+          assertEquals(2, saved.getYear());
+        });
+
+    return body;
+  }
+
   /** Builds valid input using the database-generated ID rather than assuming a fixed fixture ID. */
   private ObjectNode validGroup() {
     return (ObjectNode)
@@ -444,6 +509,12 @@ class LiveStudyMateApiTests {
    */
   protected HttpResponse<String> send(
       String method, String path, String body, String key, String contentType) throws Exception {
+    return HTTP.send(
+        buildRequest(method, path, body, key, contentType), HttpResponse.BodyHandlers.ofString());
+  }
+
+  private HttpRequest buildRequest(
+      String method, String path, String body, String key, String contentType) {
     HttpRequest.Builder request =
         HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:" + port + path))
@@ -459,6 +530,6 @@ class LiveStudyMateApiTests {
     if (contentType != null) {
       request.header("Content-Type", contentType);
     }
-    return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    return request.build();
   }
 }
