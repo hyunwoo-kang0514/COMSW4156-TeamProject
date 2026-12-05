@@ -81,7 +81,7 @@ public class StudentServiceTest {
     return Stream.of("studentId", "name", "email", "school", "major")
         .flatMap(
             field ->
-                Stream.of(null, "", " \t ")
+                Stream.of(null, "", " \t ", "a".repeat(256))
                     .map(value -> Arguments.of(field, value)));
   }
 
