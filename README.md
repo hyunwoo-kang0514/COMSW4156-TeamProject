@@ -18,6 +18,59 @@ Task tracking: see [Section 11](#11-project-management).
 
 ---
 
+## Run the hosted StudyMate API
+
+StudyMate runs on Google Cloud Run. You can try the hosted API from Cloud Shell without cloning the repository, installing Java, or setting up a database.
+
+### 1. Sign in with your Columbia email
+
+Brian is the Google Cloud project owner. Each teammate has already been added to the project using their Columbia email address.
+
+Sign in with your Columbia account to open the [StudyMate Google Cloud project](https://console.cloud.google.com/home/dashboard?project=project-8f4a59fe-6de2-48eb-aa0).
+
+### 2. Call the health endpoint
+
+Click **Activate Cloud Shell** (`>_`) in the top-right corner of the console. Run these commands in the terminal:
+
+```bash
+export STUDYMATE_URL="https://studymate-api-1049323201647.us-east1.run.app"
+
+curl -i \
+  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+  "$STUDYMATE_URL/api/health"
+```
+
+Expect HTTP `200` and the message `StudyMate API is running`. The authorization header identifies your Google account to Cloud Run. Opening the service URL directly in a browser can return `403 Forbidden` because the browser does not send that header.
+
+### 3. Register a test student
+
+Run this in the same Cloud Shell terminal. It creates a fictional student in the shared database and uses a timestamp to generate a fresh student ID.
+
+```bash
+STUDENT_ID="demo-$(date +%s)"
+
+curl -i \
+  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+  -H "Content-Type: application/json" \
+  -d "{\"studentId\":\"$STUDENT_ID\",\"name\":\"Demo Student\",\"email\":\"$STUDENT_ID@example.com\",\"school\":\"Columbia\",\"major\":\"Computer Science\",\"year\":1}" \
+  "$STUDYMATE_URL/api/students"
+```
+
+Expect HTTP `201 Created` and a JSON response containing the student's numeric `id` and `apiKey`. Keep the key private. For protected endpoints such as `POST /api/groups`, send both the Google `Authorization` header and `X-API-KEY: <your student apiKey>`. Cloud Run checks the first header, and StudyMate checks the second. See the [example API requests](study-mate/demo/demo.http) for request bodies.
+
+### Optional — open the health endpoint in a browser
+
+Start an authenticated proxy in Cloud Shell:
+
+```bash
+gcloud run services proxy studymate-api \
+  --project=project-8f4a59fe-6de2-48eb-aa0 \
+  --region=us-east1 \
+  --port=8080
+```
+
+Leave the command running. Select **Web Preview → Preview on port 8080**, then append `/api/health` to the preview URL. StudyMate serves its health message at `/api/health` and has no homepage at `/`. Press **Ctrl+C** in Cloud Shell when you are done.
+
 ## 0. Requirements and Local Environment
 
 The project uses:
