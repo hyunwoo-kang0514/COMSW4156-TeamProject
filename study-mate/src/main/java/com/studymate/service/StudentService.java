@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class StudentService {
 
-  // AI-modified (OpenAI Codex): match the existing Student VARCHAR(255) columns.
+  // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: enforce the VARCHAR(255) limit.
   private static final int MAX_TEXT_LENGTH = 255;
   private static final String DUPLICATE_STUDENT_ID = "Student ID already registered";
 
@@ -35,6 +35,8 @@ public class StudentService {
 
   /**
    * Register a new student.
+   *
+   * <p>AI-assisted (OpenAI Codex), reviewed by Kevin Chuang, for the original registration flow.
    *
    * @param student student information
    * @return registered student
@@ -62,7 +64,7 @@ public class StudentService {
     }
 
     student.setApiKey(apiKey);
-    // AI-modified (OpenAI Codex): translate only the student ID constraint after a racing insert.
+    // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: map racing student ID conflicts.
     try {
       return studentRepository.save(student);
     } catch (DataIntegrityViolationException exception) {

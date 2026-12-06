@@ -83,7 +83,8 @@ public class ApiController {
 
   /**
    * Register a new student and generate their API key.
-   * AI-assisted (OpenAI Codex). See README "AI Documentation".
+   *
+   * <p>AI-assisted (OpenAI Codex), reviewed by Kevin Chuang. See README "AI Documentation".
    *
    * @param request the student's details
    * @return 201 with the registered student and API key, 400 if required details are missing or
