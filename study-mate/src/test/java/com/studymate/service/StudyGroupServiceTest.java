@@ -9,6 +9,7 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
 import com.studymate.domain.Student;
 import com.studymate.domain.StudyGroup;
 import com.studymate.domain.TimeSlot;
@@ -237,24 +238,24 @@ public class StudyGroupServiceTest {
   }
 
   @Nested
-  class canJoin {
+  class CanJoin {
     /**
-     * Equivalent Partition maxGroupMember = 5:
+     * Equivalent Partition maxGroupMember = 5.
      *
+     * <pre>
      * c1. less than 5   c2. equal to 5    c3. greater than 5
-     *
      * true              false             false
      *
      * Boundary Analysis:
-     *
      * curMember = 4    curMember = 5     curMember = 6
+     * </pre>
      */
     @ParameterizedTest
     @CsvSource({
-            "5, 4, true, true",
-            "5, 5, true, false",
-            "5, 6, true, false",
-            "5, 4, false, false" // just to verify whether isRecruting works
+        "5, 4, true, true",
+        "5, 5, true, false",
+        "5, 6, true, false",
+        "5, 4, false, false" // just to verify whether isRecruting works
     })
     void boundaries(int maxMember, int curMember, boolean isRecruiting, boolean result) {
       StudyGroup group = new StudyGroup();
