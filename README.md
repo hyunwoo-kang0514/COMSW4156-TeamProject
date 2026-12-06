@@ -90,6 +90,20 @@ The following business-logic changes were made after the proposal was submitted 
 
 All endpoints are under `/api` and return JSON unless noted. Every endpoint except `GET /api/health` and `POST /api/students` requires an `X-API-KEY` header, which is checked against the `apiKey` of a registered student. You get a key by registering (`POST /api/students`).
 
+<!-- AI-assisted (Claude Code), reviewed by Ziyue Fang: endpoint summary and call order. -->
+**Endpoint summary and required call order.** Each step needs the ones above it; ids come from earlier responses.
+
+| Step | Endpoint | Needs first | Returns what later steps use |
+|---|---|---|---|
+| 1 | `POST /api/students` | nothing | `id` (student database id) and `apiKey` |
+| 2 | `POST /api/` (then `PUT /api/{id}`, `GET /api/{id}`) | step 1; body `id` = the student's `id` | the stored preference |
+| 3 | `POST /api/groups` | step 1 (creator) | `groupId`; the creator is the first member |
+| 4 | `GET /api/find?studentId={id}` | steps 1 and 2 for that student (otherwise `404` / `400`); groups from step 3 for a non-empty list | up to 3 recommended groups |
+| 5 | `POST /api/join` | steps 1 and 3; `find` is optional (a recommendation, not a requirement) | the updated group |
+| 6 | `POST /api/leave` | steps 1 and 3; the key must belong to the student leaving; changes something only after a join | the updated group |
+
+`GET /api/health` needs nothing. `join` and `leave` are both safe to retry. Clients are told apart by their `X-API-KEY`: each client instance registers its own student and sends that key, so two clients acting on the same group see each other's changes but cannot leave on each other's behalf (`403`).
+
 **Errors common to every authenticated endpoint:**
 
 | Status | When |
@@ -337,7 +351,7 @@ This loads `src/test/resources/local-seed.sql` (2 students, 1 preference, 2 grou
 cd study-mate
 ./mvnw test
 ```
-Runs all 187 JUnit Jupiter tests in 13 test classes through Maven Surefire, including the live HTTP API suite. No setup is needed: tests use an in-memory H2 database (`src/test/resources/application.properties`, and `application-api.properties` for the live suite). To run one class: `./mvnw -Dtest=LiveStudyMateApiTests test`.
+Runs every JUnit Jupiter test through Maven Surefire (316 tests on this branch), including the live HTTP API suite and the MockMvc + H2 integration tests. No setup is needed: tests use an in-memory H2 database (`src/test/resources/application.properties`, and `application-api.properties` for the live suite). To run one class: `./mvnw -Dtest=LiveStudyMateApiTests test`.
 
 ### Run the cURL API scripts
 With the app running locally on H2 (above):
@@ -367,7 +381,8 @@ Fails if any test fails, if Checkstyle finds a single violation, or if PMD finds
 | Test class (under `study-mate/src/test/java/com/studymate/`) | Unit under test | Tests | Test doubles |
 |---|---|---:|---|
 | `controller/ApiControllerTest.java` | Find, join, preference, and register endpoints | 24 | All services mocked |
-| `controller/LeaveStudyGroupControllerTest.java` | Leave endpoint (401/400/404/403/idempotent/success) | 9 | Services mocked |
+| `controller/LeaveStudyGroupControllerTest.java` | Leave endpoint partitions `L1`–`L8` with boundary ids | 17 | Services mocked |
+| `service/LeaveGroupServiceTest.java` | `isMember` and `leaveGroup` partitions and boundaries, plus a join/leave class test | 28 | Repository mocked |
 | `controller/StudyGroupCreationApiTests.java` | Create-group endpoint via MockMvc (JSON binding, 400/401/404/415) | 22 | Services mocked |
 | `request/CreateStudyGroupRequestTests.java` | Create-group request JSON (accepted and rejected fields) | 17 | None (Jackson only) |
 | `service/StudyGroupCreationTests.java` | Group creation rules, defaults, and save failures | 40 | Repository and `StudentService` mocked |
@@ -377,6 +392,7 @@ Fails if any test fails, if Checkstyle finds a single violation, or if PMD finds
 | `service/MatchingServiceTest.java` | Scoring and ranking | 3 | `StudyGroupService` mocked |
 | `service/StudyMateApiServiceTest.java` | API-key validation | 1 | Repository mocked |
 | `RegisterStudentIntegrationTest.java` | Register Student through the full Spring context | 43 | None (H2) |
+| `LeaveGroupIntegrationTest.java` | Leave Study Group through MockMvc and the full Spring context | 25 | None (H2) |
 | `StudyMateApplicationTests.java` | Spring context loads | 1 | None |
 
 ### API Testing
@@ -448,6 +464,72 @@ Failsafe too. The recorded PostgreSQL run is in
 - `POST /api/` crashed on every call (Hibernate could not save a `@MapsId` entity with a preset id); the service now attaches the student and saves a managed entity.
 - Missing students or preferences on `POST /api/`, `PUT /api/{id}`, and `GET /api/{id}` returned `500`; they now return `404`.
 - The local H2 seed did not advance the id counters, so registering a student or creating a group on the demo database failed with a primary-key error; the seed now restarts the counters.
+
+### Leave Study Group testing (Iteration 2)
+
+| Test class (under `study-mate/src/test/java/com/studymate/`) | Level | Scope and dependencies |
+|---|---|---|
+| `service/LeaveGroupServiceTest.java` | Unit + class | Real `StudyGroupService` with a Mockito `StudyGroupRepository` whose `save` returns its argument. `@Nested` groups for `isMember`, `leaveGroup`, and a class test (`JoinAndLeaveTogether`) that chains `joinGroup`, `isMember`, `canJoin`, and `leaveGroup`. Boundaries use `@ParameterizedTest`. |
+| `service/StudyGroupServiceTest.java` (end of file) | Unit | The five original iteration 1 `leaveGroup` tests. They overlap with `LG-1`, `LG-4`, `LG-5`, and `LG-6` and are kept as is. |
+| `controller/LeaveStudyGroupControllerTest.java` | API (mocked) | Calls `ApiController.leaveStudyGroup` directly with every service mocked; checks each status code and that nothing is removed on a rejected call. |
+| `LeaveGroupIntegrationTest.java` | Internal integration | MockMvc + H2, no mocks. Integrates `ApiController`, `StudyMateApiService`, `StudentService`, `StudyGroupService`, the JPA repositories, Jackson binding, and H2. Students, groups, and memberships are created through `POST /api/students`, `POST /api/groups`, and `POST /api/join`. Every test reads the group back from the database after clearing the persistence context. |
+| `api/PostgresStudyMateApiIt.java` (`registrationJoinAndLeaveCommitOverHttp`) | External integration | Real HTTP against PostgreSQL. Two students with different keys: the owner's attempt to remove the member is `403`, the member leaves twice (`200`, idempotent), and SQL confirms only the owner remains. |
+
+#### Unit partitions
+
+**`StudyGroupService.isMember(student, group)`**
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| `LM-1` | Group has no members | Valid | `[]` (B: 0 members) | `false` | `LeaveGroupServiceTest.IsMember.emptyGroupIsNotMember` |
+| `LM-2` | Student is the only member | Valid | `[zf2389]` (B: 1 member) | `true` | `LeaveGroupServiceTest.IsMember.onlyMemberIsMember` |
+| `LM-3` | Student is one of several members | Valid | `[hk3382, x1, zf2389]` (last position) | `true` | `LeaveGroupServiceTest.IsMember.lastOfSeveralIsMember` |
+| `LM-4` | Only other students | Valid | `[hk3382, x1]` | `false` | `LeaveGroupServiceTest.IsMember.otherMembersOnlyIsNotMember` |
+| `LM-5` | Near-match id (case, whitespace, prefix) | Invalid | `ZF2389`, `zf2389 `, ` zf2389`, `zf238` (B) | `false`; ids are compared exactly | `LeaveGroupServiceTest.IsMember.nearMatchIsNotMember` |
+
+**`StudyGroupService.leaveGroup(student, group)`**
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| `LG-1` | Member leaves | Valid | Group size before: 1 (B), 2 (B), 4 = max (B) | Id removed, `numMembers` − 1, saved once | `LeaveGroupServiceTest.LeaveGroup.memberLeavesAtSizeBoundaries`; `StudyGroupServiceTest.leaveGroupRemovesMemberDecrementsCountAndSaves` |
+| `LG-2` | Leaver at any list position | Valid | Index 0 (B), 1, 2 = last (B) | Others kept in order | `LeaveGroupServiceTest.LeaveGroup.positionInListDoesNotMatter` |
+| `LG-3` | Last member leaves | Valid | 1 → 0 members (B) | Group kept and saved with 0 members, never deleted | `LeaveGroupServiceTest.LeaveGroup.lastMemberLeavesGroupIsKeptEmpty` |
+| `LG-4` | Student is not a member | Valid (no-op) | 0 (B), 1, 3 other members | Same object returned, unchanged, not saved | `LeaveGroupServiceTest.LeaveGroup.notMemberChangesNothing`; `StudyGroupServiceTest.leaveGroupWhenNotMemberChangesNothingAndDoesNotSave` |
+| `LG-5` | `numMembers` out of step with `memberIds` (legacy data, duplicate ids) | Invalid | (count, copies) = (0,1) (B below), (1,2), (2,2) (B at), (3,2), (5,1) | Every copy removed; count drops by copies removed, never below 0 | `LeaveGroupServiceTest.LeaveGroup.countNeverNegative`; `StudyGroupServiceTest.leaveGroupRemovesDuplicateEntriesForSameStudent`, `leaveGroupNeverDropsMemberCountBelowZero` |
+| `LG-6` | Recruiting flag | Valid | `true`, `false` | Flag unchanged | `LeaveGroupServiceTest.LeaveGroup.recruitingFlagUnchanged`; `StudyGroupServiceTest.leaveGroupKeepsRecruitingFlagUnchanged` |
+| `LG-7` | Other members present | Valid | `[hk3382, zf2389, x1]` | Only `zf2389` removed | `LeaveGroupServiceTest.LeaveGroup.otherMembersAreUntouched` |
+
+**Class test: `StudyGroupService` join and leave together**
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| `LC-1` | Leave from a full group frees a seat | Valid | 2 of 2 (B: at max) → 1 of 2 → 2 of 2 | `canJoin` false → true after leave → false after a newcomer joins | `LeaveGroupServiceTest.JoinAndLeaveTogether.leavingFullGroupFreesSeat` |
+| `LC-2` | Join, leave, leave again | Valid | 1 → 2 → 1 → 1 | Original state restored; 2 saves (no save on the repeat) | `LeaveGroupServiceTest.JoinAndLeaveTogether.joinThenLeaveTwiceRestoresOriginalState` |
+
+#### API partitions: `POST /api/leave`
+
+Checks run in this order: key (`401`) → body (`400`) → lookup (`404`) → key owner (`403`) → membership. The mocked column is `LeaveStudyGroupControllerTest`; the real-class column is `LeaveGroupIntegrationTest` unless noted.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| `L1` | Unknown or blank `X-API-KEY` | Invalid | `not-a-real-key`, `""` (B); bad key + no body | `401`, nothing changes | `LeaveStudyGroupControllerTest.RejectedBeforeLookup.invalidApiKeyReturnsUnauthorized`, `invalidApiKeyWinsOverMissingBody`; `LeaveGroupIntegrationTest.Rejected.unknownKeyReturnsUnauthorized`, `blankKeyReturnsUnauthorized` |
+| `L2` | No `X-API-KEY` header | Invalid | header omitted | `400` (Spring) | `LeaveGroupIntegrationTest.Rejected.missingKeyHeaderReturnsBadRequest` |
+| `L3a` | Missing body | Invalid | no body / `""` | `400`, no lookup | `LeaveStudyGroupControllerTest.RejectedBeforeLookup.nullBodyReturnsBadRequest`; `LeaveGroupIntegrationTest.Rejected.missingFieldsReturnBadRequest` (`""`) |
+| `L3b` | Missing `studentId` | Invalid | `{"groupId":1}` | `400`, no lookup | `LeaveStudyGroupControllerTest.RejectedBeforeLookup.missingStudentIdReturnsBadRequest`; `LeaveGroupIntegrationTest.Rejected.missingFieldsReturnBadRequest` |
+| `L3c` | Missing `groupId` | Invalid | `{"studentId":1}` | `400`, no lookup | `LeaveStudyGroupControllerTest.RejectedBeforeLookup.missingGroupIdReturnsBadRequest`; `LeaveGroupIntegrationTest.Rejected.missingFieldsReturnBadRequest` |
+| `L3d` | Both ids missing | Invalid | `{}` | `400` | `LeaveStudyGroupControllerTest.RejectedBeforeLookup.bothIdsMissingReturnsBadRequest`; `LeaveGroupIntegrationTest.Rejected.missingFieldsReturnBadRequest` |
+| `L3e` | Unreadable body | Invalid | `{`, `"studentId":"abc"`, `[]` | `400` (Spring) | `LeaveGroupIntegrationTest.Rejected.unreadableBodyReturnsBadRequest` |
+| `L4` | Unknown student id | Invalid | `-1`, `0` (B below first id), newest + 1 (B), `Long.MAX_VALUE` (B) | `404`, nothing removed | `LeaveStudyGroupControllerTest.LookupAndOwnership.unknownStudentReturnsNotFound`; `LeaveGroupIntegrationTest.LookupAndOwnership.unknownStudentReturnsNotFound`, `studentIdJustAboveNewestReturnsNotFound` |
+| `L5` | Unknown group id | Invalid | `-1`, `0`, newest + 1 (B), `Long.MAX_VALUE` (B) | `404`, nothing removed | `LeaveStudyGroupControllerTest.LookupAndOwnership.unknownGroupReturnsNotFound`; `LeaveGroupIntegrationTest.LookupAndOwnership.unknownGroupReturnsNotFound` |
+| `L6` | Valid key of a different student (two clients) | Invalid | owner's key, member's `studentId` | `403`, member still in group | `LeaveStudyGroupControllerTest.LookupAndOwnership.anotherStudentsKeyReturnsForbidden`; `LeaveGroupIntegrationTest.LookupAndOwnership.ownerCannotRemoveAnotherStudent`; `PostgresStudyMateApiIt.registrationJoinAndLeaveCommitOverHttp` |
+| `L7` | Not a member (never joined, or repeat leave) | Valid (idempotent) | outsider; second leave | `200`, group unchanged, no write | `LeaveStudyGroupControllerTest.Accepted.notMemberIsIdempotentAndReturnsOk`; `LeaveGroupIntegrationTest.Accepted.repeatLeaveIsIdempotent`, `neverJoinedReturnsGroupUnchanged`; `PostgresStudyMateApiIt.registrationJoinAndLeaveCommitOverHttp` |
+| `L8` | Member leaves (two clients, persistence) | Valid | 2 → 1 members; 3 of 3 (B: full) → 2 | `200` with updated group; stored row matches; the owner's next request sees the change; a freed seat can be joined | `LeaveStudyGroupControllerTest.Accepted.memberLeavesAndReturnsOk`; `LeaveGroupIntegrationTest.Accepted.memberLeavesAndOtherClientSeesIt`, `leavingFullGroupFreesSeat`; `PostgresStudyMateApiIt.registrationJoinAndLeaveCommitOverHttp` |
+| `L9` | Wrong content type | Invalid | `text/plain` | `415` | `LeaveGroupIntegrationTest.Rejected.nonJsonContentTypeReturnsUnsupportedMediaType` |
+| `L10` | Last member leaves | Valid | 1 → 0 members (B) | `200`, `numMembers` 0, group kept | `LeaveGroupIntegrationTest.Accepted.lastMemberLeavesGroupIsKept` |
+
+#### Leave defects
+
+The iteration 2 partition and boundary tests found no new defects in `POST /api/leave`; all 70 leave tests passed on the first run. The two leave-related fixes came from iteration 1: membership changes now call `save`, which was the join bug and is now checked by `LG-1`, and repeated calls are idempotent (`L7`).
 
 ---
 
@@ -675,62 +757,27 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 
 ## 9. Continuous Integration
 
-**Tool:** GitHub Actions.
-**Workflow location:** `.github/workflows/ci.yml`.
-**Triggers:** every `push` and `pull_request` targeting `main`.
+<!-- AI-assisted (Claude Code), reviewed by Ziyue Fang. -->
+**Tool:** GitHub Actions. **Workflow:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+**Triggers:** every pull request to `main`, every push to `main`, every `v*` release tag, and manual runs (**Actions → CI → Run workflow**).
 
-The workflow starts a PostgreSQL 17 service container and runs `./mvnw -Ppostgres-api verify`. Surefire runs the unit and H2 suites, then Failsafe runs the PostgreSQL API integration suite against the service container. Both suites and the style/static checks must pass. See the PostgreSQL testing instructions in Section 6; the test database settings are separate from production `DB_*` settings.
+The job starts a PostgreSQL 17 service container and runs these steps from `study-mate/` on Java 17. Any failing step fails the run, and the PR shows a red check.
 
-```yaml
-name: CI
+| Step | Command | What it checks |
+|---|---|---|
+| Style check | `./mvnw -B checkstyle:check` | Checkstyle with `google_checks.xml`; any warning fails (Section 8) |
+| Static analysis | `./mvnw -B compile pmd:check` | PMD default rule set; any violation fails (Section 8) |
+| Tests, coverage, PostgreSQL | `./mvnw -B -Ppostgres-api verify` | Surefire: unit, API (mocked controller), class, live-HTTP H2, and MockMvc + H2 integration tests. Failsafe: `PostgresStudyMateApiIt` against the service container. Also writes the JaCoCo report and re-runs Checkstyle and PMD. |
+| Write CI summary | `scripts/ci-summary.sh` | Collects test totals, violation counts, and branch coverage into one Markdown table shown on the run page |
+| Upload CI reports | `actions/upload-artifact` | Artifact `ci-reports-<commit sha>`: the summary, `checkstyle-result.xml`, `pmd.xml`, Surefire and Failsafe XML, and JaCoCo CSV/XML. Uploaded even when a step fails. |
 
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+**Building and testing through CI.**
+1. Push a branch and open a pull request into `main`. CI runs on the PR automatically.
+2. Open the PR's **Checks** tab (or **Actions → CI**) for the step logs. The run page shows the CI summary table.
+3. Download the `ci-reports-<sha>` artifact from the run page for the raw reports.
+4. To reproduce CI locally, run the same commands from `study-mate/`, with the PostgreSQL environment from Section 6 for the Failsafe suite. Then run `scripts/ci-summary.sh` for the same table.
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: studymate
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-
-    env:
-      POSTGRES_TEST_URL: jdbc:postgresql://localhost:5432/studymate
-      POSTGRES_TEST_USERNAME: postgres
-      POSTGRES_TEST_PASSWORD: postgres
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-          cache: maven
-
-      - name: Run Maven verify
-        working-directory: study-mate
-        run: ./mvnw -Ppostgres-api verify
-```
-
-Workflow status and logs are visible from the repository's **Actions** tab.
+**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. That includes the run for the tagged release.
 
 ---
 
@@ -829,16 +876,20 @@ Every component was developed on its own branch and merged into `main` through a
 5. Review and document: "Review your code as a strict reviewer (races, error consistency, Checkstyle/PMD). Then split the work into commits that each compile, write the README section in the `/api/join` format, and list the open questions I should bring to the team."
 6. Bug check and Checkstyle fixes: "Now that every component is merged, run each endpoint over HTTP against the local H2 instance and list anything that returns a 500 or doesn't match the README. Fix the bugs you find with a failing test first. Then make the whole codebase, including tests, Checkstyle-clean under Google style without changing behavior, and make `./mvnw verify` fail on any Checkstyle warning."
 
-**Token usage (this component):** about 6,000,000 tokens total (input + output) across all of the prompts above.
+**Token usage (iteration 1):** about 6,000,000 tokens total (input + output) across all of the prompts above.
 
-1. Understand first: "Read the `harry/matching` branch, especially `/api/join`, `StudyGroupService.joinGroup()`, the entities and tests. Summarize the conventions I should follow and which tables and columns leaving a group touches. Don't write code yet."
-2. Design the contract: "Propose the API contract for Leave Study Group: method/path, request body and status codes. List every failure case (student or group missing, not a member, owner leaving, last member, repeated requests) with a status code for each, and justify 400 vs 404 vs 403. Keep it consistent with `/api/join`."
-3. Implement in steps: "Implement the DTO and `leaveGroup()` service first, then the controller, based on the contract we agreed on. Make sure the membership change actually persists (join had a missing `save()` bug). Show me the diff after each step."
-4. Test deliberately: "Write a test plan covering every failure case, then implement unit tests (mocked repos, MockMvc) and a cURL script that checks the row is really gone. Run `./mvnw verify` and report any uncovered branches."
-5. Review and document: "Review your code as a strict reviewer (races, error consistency, Checkstyle/PMD). Then split the work into commits that each compile, write the README section in the `/api/join` format, and list the open questions I should bring to the team."
-6. Bug check and Checkstyle fixes: "Now that every component is merged, run each endpoint over HTTP against the local H2 instance and list anything that returns a 500 or doesn't match the README. Fix the bugs you find with a failing test first. Then make the whole codebase, including tests, Checkstyle-clean under Google style without changing behavior, and make `./mvnw verify` fail on any Checkstyle warning."
+**Iteration 2 (Claude Code, Claude Opus 5.5, Claude desktop app, Ziyue Fang's account).** Generated, then reviewed by Ziyue Fang and marked inline:
+- `service/LeaveGroupServiceTest.java`, the regrouped `controller/LeaveStudyGroupControllerTest.java`, and `LeaveGroupIntegrationTest.java` (partitions, boundaries, two-client and persistence checks).
+- The "Leave Study Group testing" partition tables in Section 6.
+- The CI workflow split and report upload in `.github/workflows/ci.yml`, `study-mate/scripts/ci-summary.sh`, and the Section 9 CI documentation.
+- The endpoint summary and call-order table in Section 3.
 
-**Token usage (this component):** about 6,000,000 tokens total (input + output) across all of the prompts above.
+Example prompts:
+1. "Finish my iteration 2 checklist items for `POST /api/leave`: unit tests with equivalence partitions and boundaries using `@Nested` and `@ParameterizedTest`, API tests for every status code with partition IDs, a two-client test, a persistence read-back, a class test, and a MockMvc + H2 integration test like `RegisterStudentIntegrationTest`."
+2. "Write the partition doc in the format `ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test`."
+3. "Make CI run style, static analysis, and all test levels as separate steps, keep the reports, and document the endpoints' call order and how to build and test through CI."
+
+**Token usage (iteration 2):** about 1,500,000 tokens (input + output, estimate).
 
 
 
@@ -914,7 +965,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Member | Component | Tool                                    | Total tokens |
 |---|---|-----------------------------------------|--|
 | Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
-| Ziyue Fang | Leave Study Group, iteration 1 fixes | Claude Opus 5.5 (Anthropic)             | ~6,000,000 |
+| Ziyue Fang | Leave Study Group, iteration 1 fixes, iteration 2 leave tests and CI | Claude Opus 5.5 (Anthropic)             | ~6,000,000 (iteration 1) + ~1,500,000 (iteration 2, estimate) |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
 | Kevin Chuang | Register Student and T4 audit | OpenAI Codex, ChatGPT | ~1.9M StudyMate + ~800K PrepPal (Codex estimate); ChatGPT unavailable |
 | Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (self-reported estimate) |

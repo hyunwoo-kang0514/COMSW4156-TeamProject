@@ -1,10 +1,14 @@
+# AI-modified (Claude Code), reviewed by Ziyue Fang: split into named checks,
+# added tag runs and report artifacts. See README "AI Documentation".
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -30,6 +34,10 @@ jobs:
       POSTGRES_TEST_USERNAME: postgres
       POSTGRES_TEST_PASSWORD: postgres
 
+    defaults:
+      run:
+        working-directory: study-mate
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,6 +49,35 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      - name: Run Maven verify
-        working-directory: study-mate
-        run: ./mvnw -Ppostgres-api verify
+      - name: Style check (Checkstyle)
+        run: ./mvnw -B checkstyle:check
+
+      - name: Static analysis (PMD)
+        run: ./mvnw -B compile pmd:check
+
+      # Surefire: unit, API, class, and MockMvc + H2 integration tests.
+      # Failsafe: PostgresStudyMateApiIt against the postgres service.
+      # verify also re-runs Checkstyle and PMD and writes the JaCoCo report.
+      - name: Tests, coverage, and PostgreSQL integration tests
+        run: ./mvnw -B -Ppostgres-api verify
+
+      - name: Write CI summary
+        if: always()
+        run: |
+          scripts/ci-summary.sh target/ci-summary.md
+          cat target/ci-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CI reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-${{ github.sha }}
+          path: |
+            study-mate/target/ci-summary.md
+            study-mate/target/checkstyle-result.xml
+            study-mate/target/pmd.xml
+            study-mate/target/surefire-reports/*.xml
+            study-mate/target/failsafe-reports/*.xml
+            study-mate/target/site/jacoco/jacoco.csv
+            study-mate/target/site/jacoco/jacoco.xml
+          if-no-files-found: warn
