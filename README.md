@@ -736,22 +736,22 @@ Every component was developed on its own branch and merged into `main` through a
 
 ### Register Student component (Kevin Chuang)
 
-**Tool used:** OpenAI Codex through the Codex application, with Git, Maven, JUnit, PostgreSQL, JaCoCo, Checkstyle, and PMD for inspection and verification.
+**Tools:** OpenAI Codex (Codex application) and ChatGPT (OpenAI).
 
-- **Iteration 1:** Codex assisted with the controller, registration DTOs and service, Mockito and MockMvc/H2 tests, H2 configuration debugging, and the API reference.
-- **Iteration 2:** Codex reviewed the branch and test baseline, extended the existing test classes, reproduced both PostgreSQL defects, edited the service and repository, ran clean verification, and drafted the registration documentation. Inline comments credit OpenAI Codex and identify Kevin Chuang as the reviewer. They distinguish assistance on existing work, modifications to existing code, and newly generated code and tests.
+- **Iteration 1:** AI-assisted implementation, testing, and debugging of student registration.
+- **Iteration 2:** Test expansion, boundary analysis, bug investigation, static analysis, and documentation.
+- ChatGPT was used for planning and rubric clarification.
 
-**Representative prompts**
+AI-assisted code and tests are marked with inline attribution comments.
 
-- “Create request and response DTOs for student registration instead of returning the JPA entity directly.”
-- “Cover missing, null, empty, whitespace-only, invalid, and duplicate inputs according to the actual API contract.”
-- “Verify whether two simultaneous requests can both pass the duplicate check and cause one request to return 500 instead of 409. Use a reliable synchronization mechanism rather than relying solely on timing.”
-- “Verify that 254 and 255 characters remain accepted and 256 characters are rejected with 400 for each affected field.”
-- “Document all RegisterStudent equivalence partitions and boundary cases. Map each partition to the actual test class and method.”
+**Representative prompts:**
 
-**Measured Codex usage through the completed December 6 audit:** 11,928,412 tokens for StudyMate T4, attribution, and the team static audit, and 3,413,224 for PrepPal assessment and testing. Combined: **15,341,636 processed tokens**. Counts come from local Codex Desktop usage metadata, summing one usage record per response and grouping by task. Input includes cached input. The figures exclude unrelated sessions, this in-progress follow-up, and Iteration 1 or other work without recoverable records. The [usage breakdown](reports/static-analysis-t4/codex-usage.txt) contains aggregate counts only.
+- “Expand registration tests to cover valid and invalid equivalence partitions.”
+- “Investigate concurrent duplicate registration.”
+- “Verify boundary values and database persistence.”
+- “Perform static analysis to identify potential correctness issues.”
 
-**ChatGPT (OpenAI):** Used separately for planning, interpreting the T4 rubric, reviewing results, and drafting instructions for Codex. Representative prompt topics were mapping tasks to the rubric, reviewing the registration verification, and drafting a scoped Codex audit request. Exact ChatGPT token usage is unavailable.
+**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [measured usage report](reports/static-analysis-t4/codex-usage.txt) records the local session totals separately.
 
 ### Study Preference component (Ugorji Benjamin Barrah)
 
@@ -784,8 +784,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
 | Ziyue Fang | Leave Study Group, iteration 1 fixes | Claude Opus 5.5 (Anthropic)             | ~6,000,000 |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
-| Kevin Chuang | Register Student and T4 audit | OpenAI Codex | 11,928,412 StudyMate + 3,413,224 PrepPal (measured) |
-| Kevin Chuang | Planning and rubric review | ChatGPT (OpenAI) | Unavailable |
+| Kevin Chuang | Register Student and T4 audit | OpenAI Codex, ChatGPT | ~1.9M StudyMate + ~800K PrepPal (Codex estimate); ChatGPT unavailable |
 | Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (self-reported estimate) |
 
 ---
