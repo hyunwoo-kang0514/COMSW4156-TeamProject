@@ -1,19 +1,30 @@
 package com.studymate.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.studymate.domain.Student;
 import com.studymate.repository.StudentRepository;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -39,8 +50,11 @@ public class StudentServiceTest {
     student.setYear(1);
   }
 
-  @Test
-  void registerStudentSuccess() {
+  // AI-modified (OpenAI Codex): registration partitions and repository interactions.
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2, Integer.MAX_VALUE})
+  void registerStudentSuccess(int year) {
+    student.setYear(year);
     when(studentRepository.existsByStudentId("hc3689")).thenReturn(false);
     when(studentRepository.save(any(Student.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
@@ -49,34 +63,100 @@ public class StudentServiceTest {
 
     assertEquals("hc3689", result.getStudentId());
     assertNotNull(result.getApiKey());
-    assertFalse(result.getApiKey().isBlank());
+    assertEquals(year, result.getYear());
+    assertEquals(4, UUID.fromString(result.getApiKey()).version());
+    verify(studentRepository).existsByApiKey(result.getApiKey());
     verify(studentRepository).save(student);
   }
 
+  @ParameterizedTest(name = "{0} with {1}")
+  @MethodSource("invalidTextFields")
+  void registerStudentWithInvalidTextField(String field, String value) {
+    setTextField(student, field, value);
+
+    assertInvalidStudent(student);
+  }
+
+  static Stream<Arguments> invalidTextFields() {
+    return Stream.of("studentId", "name", "email", "school", "major")
+        .flatMap(
+            field ->
+                Stream.of(null, "", " \t ", "a".repeat(256))
+                    .map(value -> Arguments.of(field, value)));
+  }
+
+  private static void setTextField(Student candidate, String field, String value) {
+    switch (field) {
+      case "studentId" -> candidate.setStudentId(value);
+      case "name" -> candidate.setName(value);
+      case "email" -> candidate.setEmail(value);
+      case "school" -> candidate.setSchool(value);
+      case "major" -> candidate.setMajor(value);
+      default -> throw new IllegalArgumentException(field);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {Integer.MIN_VALUE, -1, 0})
+  void registerStudentWithNonPositiveYear(int year) {
+    student.setYear(year);
+
+    assertInvalidStudent(student);
+  }
+
   @Test
-  void registerStudentWithInvalidInformation() {
-    student.setEmail("");
+  void registerStudentWithNullStudent() {
+    assertInvalidStudent(null);
+  }
 
-    assertThrows(IllegalArgumentException.class, () -> studentService.registerStudent(student));
+  private void assertInvalidStudent(Student candidate) {
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class, () -> studentService.registerStudent(candidate));
 
-    verify(studentRepository, never()).save(any(Student.class));
+    assertEquals("Invalid student information", error.getMessage());
+    verifyNoInteractions(studentRepository);
   }
 
   @Test
   void registerStudentWithDuplicateId() {
     when(studentRepository.existsByStudentId("hc3689")).thenReturn(true);
 
-    assertThrows(IllegalStateException.class, () -> studentService.registerStudent(student));
+    IllegalStateException error =
+        assertThrows(IllegalStateException.class, () -> studentService.registerStudent(student));
+
+    assertEquals("Student ID already registered", error.getMessage());
+    verify(studentRepository, never()).existsByApiKey(any());
 
     verify(studentRepository, never()).save(any(Student.class));
   }
 
   @Test
-  void registerStudentWithMissingName() {
-    student.setName(null);
+  void registerStudentRetriesWhenGeneratedKeyAlreadyExists() {
+    when(studentRepository.existsByApiKey(any())).thenReturn(true, false);
+    when(studentRepository.save(student)).thenReturn(student);
 
-    assertThrows(IllegalArgumentException.class, () -> studentService.registerStudent(student));
+    Student result = studentService.registerStudent(student);
 
-    verify(studentRepository, never()).save(any(Student.class));
+    ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+    verify(studentRepository, times(2)).existsByApiKey(keys.capture());
+    assertNotEquals(keys.getAllValues().get(0), result.getApiKey());
+    assertEquals(keys.getValue(), result.getApiKey());
+    assertEquals(4, UUID.fromString(result.getApiKey()).version());
+    verify(studentRepository).save(student);
+  }
+
+  @Test
+  void findStudentByIdReturnsStoredStudent() {
+    when(studentRepository.findById(1L)).thenReturn(Optional.of(student));
+
+    assertEquals(student, studentService.findStudentById(1L));
+  }
+
+  @Test
+  void findStudentByIdReturnsNullForUnknownId() {
+    when(studentRepository.findById(1L)).thenReturn(Optional.empty());
+
+    assertNull(studentService.findStudentById(1L));
   }
 }

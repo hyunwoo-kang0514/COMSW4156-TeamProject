@@ -3,12 +3,18 @@ package com.studymate.service;
 import com.studymate.domain.Student;
 import com.studymate.repository.StudentRepository;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 /** Looks up and registers students. */
 @Service
 public class StudentService {
+
+  // AI-modified (OpenAI Codex): match the existing Student VARCHAR(255) columns.
+  private static final int MAX_TEXT_LENGTH = 255;
+  private static final String DUPLICATE_STUDENT_ID = "Student ID already registered";
 
   private final StudentRepository studentRepository;
 
@@ -36,22 +42,17 @@ public class StudentService {
   public Student registerStudent(Student student) {
 
     if (student == null
-        || student.getStudentId() == null
-        || student.getStudentId().isBlank()
-        || student.getName() == null
-        || student.getName().isBlank()
-        || student.getEmail() == null
-        || student.getEmail().isBlank()
-        || student.getSchool() == null
-        || student.getSchool().isBlank()
-        || student.getMajor() == null
-        || student.getMajor().isBlank()
+        || invalidText(student.getStudentId())
+        || invalidText(student.getName())
+        || invalidText(student.getEmail())
+        || invalidText(student.getSchool())
+        || invalidText(student.getMajor())
         || student.getYear() <= 0) {
       throw new IllegalArgumentException("Invalid student information");
     }
 
     if (studentRepository.existsByStudentId(student.getStudentId())) {
-      throw new IllegalStateException("Student ID already registered");
+      throw new IllegalStateException(DUPLICATE_STUDENT_ID);
     }
 
     String apiKey = UUID.randomUUID().toString();
@@ -61,6 +62,22 @@ public class StudentService {
     }
 
     student.setApiKey(apiKey);
-    return studentRepository.save(student);
+    // AI-modified (OpenAI Codex): translate only the student ID constraint after a racing insert.
+    try {
+      return studentRepository.save(student);
+    } catch (DataIntegrityViolationException exception) {
+      if (exception.getCause() instanceof ConstraintViolationException violation
+          && "23505".equals(violation.getSQLState())
+          && studentRepository.isStudentIdUniqueConstraint(violation.getConstraintName())) {
+        throw new IllegalStateException(DUPLICATE_STUDENT_ID, exception);
+      }
+      throw exception;
+    }
+  }
+
+  private static boolean invalidText(String value) {
+    return value == null
+        || value.isBlank()
+        || value.codePointCount(0, value.length()) > MAX_TEXT_LENGTH;
   }
 }

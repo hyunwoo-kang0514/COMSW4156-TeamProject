@@ -13,16 +13,25 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Runs the shared live API scenarios with PostgreSQL in a disposable schema. */
 @ActiveProfiles(value = "postgres-api", inheritProfiles = false)
@@ -61,6 +70,156 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
     try (Connection connection = dataSource.getConnection()) {
       assertEquals("PostgreSQL", connection.getMetaData().getDatabaseProductName());
       assertEquals(SCHEMA, connection.getSchema());
+    }
+  }
+
+  // AI-generated (OpenAI Codex): synchronized duplicate registration regression.
+  @Test
+  void concurrentRegistrationsOfSameIdReturnCreatedAndConflict() throws Exception {
+    String studentId = "same-id";
+    String request = registrationBody(studentId).toString();
+    ExecutorService workers = Executors.newFixedThreadPool(2);
+    try {
+      Future<HttpResponse<String>> first;
+      Future<HttpResponse<String>> second;
+      try (Connection blocker = dataSource.getConnection();
+          Statement lock = blocker.createStatement()) {
+        blocker.setAutoCommit(false);
+        lock.execute("LOCK TABLE student IN SHARE MODE");
+        try {
+          first =
+              workers.submit(
+                  () -> send("POST", "/api/students", request, null, "application/json"));
+          second =
+              workers.submit(
+                  () -> send("POST", "/api/students", request, null, "application/json"));
+          awaitTwoBlockedInserts(blocker);
+        } finally {
+          blocker.rollback();
+        }
+      }
+
+      List<HttpResponse<String>> responses =
+          List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+      assertEquals(1, countStudents(studentId));
+      assertEquals(
+          List.of(201, 409), responses.stream().map(HttpResponse::statusCode).sorted().toList());
+      HttpResponse<String> conflict =
+          responses.stream()
+              .filter(response -> response.statusCode() == 409)
+              .findFirst()
+              .orElseThrow();
+      assertEquals("Student ID already registered", conflict.body());
+    } finally {
+      workers.shutdownNow();
+    }
+  }
+
+  private static void awaitTwoBlockedInserts(Connection blocker) throws Exception {
+    // SHARE permits duplicate-check SELECTs. Both INSERTs must wait for RowExclusiveLock.
+    String sql =
+        """
+        SELECT count(*) FROM pg_locks
+        WHERE relation = 'student'::regclass AND mode = 'RowExclusiveLock' AND NOT granted
+        """;
+    long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+    try (Statement statement = blocker.createStatement()) {
+      while (System.nanoTime() < deadline) {
+        try (ResultSet result = statement.executeQuery(sql)) {
+          result.next();
+          if (result.getInt(1) == 2) {
+            return;
+          }
+        }
+        Thread.sleep(20);
+      }
+    }
+    throw new AssertionError(
+        "Both registration inserts must reach PostgreSQL before releasing lock");
+  }
+
+  // AI-modified (OpenAI Codex): verify validation against actual PostgreSQL column limits.
+  @ParameterizedTest
+  @CsvSource({"studentId,student_id", "name,name", "email,email", "school,school", "major,major"})
+  void registrationAtPostgresTextColumnBoundaries(String field, String column) throws Exception {
+    int limit;
+    try (Connection connection = dataSource.getConnection();
+        ResultSet columns = connection.getMetaData().getColumns(null, SCHEMA, "student", column)) {
+      assertTrue(columns.next());
+      limit = columns.getInt("COLUMN_SIZE");
+    }
+    for (int offset : List.of(-1, 0, 1)) {
+      String value = "a".repeat(limit + offset);
+      ObjectNode request = registrationBody("length-" + offset).put(field, value);
+      String studentId = request.get("studentId").asString();
+      HttpResponse<String> response =
+          send("POST", "/api/students", request.toString(), null, "application/json");
+      if (offset <= 0) {
+        assertEquals(201, response.statusCode(), response.body());
+        assertEquals(value, JSON.readTree(response.body()).get(field).asString());
+        assertEquals(1, countStudents(studentId));
+      } else {
+        assertEquals(400, response.statusCode(), response.body());
+        assertEquals("Invalid student information", response.body());
+        assertEquals(0, countStudents(studentId));
+      }
+    }
+  }
+
+  // AI-generated (OpenAI Codex): PostgreSQL lengths count supplementary characters once.
+  @Test
+  void registrationCountsUnicodeCodePointsAtTextBoundary() throws Exception {
+    String character = "🎓";
+    String atLimit = character.repeat(255);
+    ObjectNode request = registrationBody("unicode-at-limit").put("name", atLimit);
+
+    HttpResponse<String> accepted =
+        send("POST", "/api/students", request.toString(), null, "application/json");
+
+    assertEquals(201, accepted.statusCode(), accepted.body());
+    assertEquals(atLimit, JSON.readTree(accepted.body()).get("name").asString());
+    assertEquals(1, countStudents("unicode-at-limit"));
+
+    request.put("studentId", "unicode-over-limit").put("name", atLimit + character);
+    HttpResponse<String> rejected =
+        send("POST", "/api/students", request.toString(), null, "application/json");
+
+    assertEquals(400, rejected.statusCode(), rejected.body());
+    assertEquals("Invalid student information", rejected.body());
+    assertEquals(0, countStudents("unicode-over-limit"));
+  }
+
+  // AI-generated (OpenAI Codex): a different PostgreSQL UNIQUE violation must remain an error.
+  @Test
+  void registrationDoesNotTranslateUnrelatedUniqueConstraint() throws Exception {
+    try (Connection connection = dataSource.getConnection();
+        Statement statement = connection.createStatement()) {
+      statement.execute("ALTER TABLE student ADD CONSTRAINT test_email_key UNIQUE (email)");
+      try {
+        registerStudent("first-email");
+        String request = registrationBody("second-email").toString();
+
+        HttpResponse<String> response =
+            send("POST", "/api/students", request, null, "application/json");
+
+        assertEquals(500, response.statusCode(), response.body());
+        assertEquals(1, countStudents("first-email"));
+        assertEquals(0, countStudents("second-email"));
+      } finally {
+        statement.execute("ALTER TABLE student DROP CONSTRAINT test_email_key");
+      }
+    }
+  }
+
+  private int countStudents(String studentId) throws SQLException {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement count =
+            connection.prepareStatement("SELECT count(*) FROM student WHERE student_id = ?")) {
+      count.setString(1, studentId);
+      try (ResultSet result = count.executeQuery()) {
+        result.next();
+        return result.getInt(1);
+      }
     }
   }
 
@@ -122,16 +281,21 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
 
   /** Registers prerequisites through the actual HTTP endpoint and returns the generated key. */
   private JsonNode registerStudent(String studentId) throws Exception {
-    String request =
-        """
-        {"studentId":"%s","name":"Postgres Student","email":"student@example.test",
-         "school":"Columbia","major":"Computer Science","year":2}
-        """
-            .formatted(studentId);
+    String request = registrationBody(studentId).toString();
     HttpResponse<String> response =
         send("POST", "/api/students", request, null, "application/json");
     assertEquals(201, response.statusCode(), response.body());
     return JSON.readTree(response.body());
+  }
+
+  private static ObjectNode registrationBody(String studentId) {
+    return JSON.createObjectNode()
+        .put("studentId", studentId)
+        .put("name", "Postgres Student")
+        .put("email", "student@example.test")
+        .put("school", "Columbia")
+        .put("major", "Computer Science")
+        .put("year", 2);
   }
 
   /** Removes only the generated test schema, including when an HTTP scenario fails. */
