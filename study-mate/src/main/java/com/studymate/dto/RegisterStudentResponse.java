@@ -1,5 +1,6 @@
 /**
- * Response body for student registration. Developed with assistance from OpenAI Codex.
+ * Response body for student registration.
+ * AI-assisted (OpenAI Codex), reviewed by Kevin Chuang.
  * See README "AI Documentation" section for details.
  */
 
