@@ -537,7 +537,7 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 
 ### Static Analysis
 - **Tool:** PMD 7.17.0 (`maven-pmd-plugin` 3.28.0), default ruleset, run during `./mvnw verify`.
-- **Latest report:** [reports/pmd.xml](reports/pmd.xml) — **0 violations**. The HTML version is regenerated at `study-mate/target/reports/pmd.html`.
+- **T4 pre-fix evidence:** [Static analysis report](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). Codex's source review found SA-01 through SA-05. The report records the rules, commands, prompt, revision, and proposed fixes. The team will produce an after report once the fixes land.
 
 ---
 
