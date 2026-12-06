@@ -493,7 +493,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 
 | Test class | Scope and dependencies |
 |---|---|
-| `MatchingServiceTest` | JUnit unit tests of each scoring helper in the nested `getScoresEquivalentPartition` classes, plus class tests of `findCompatibleStudyGroups`. The real `MatchingService` runs with a Mockito `StudyGroupService`. |
+| `MatchingServiceTest` | JUnit unit tests of each scoring helper in the nested `GetScoresEquivalentPartition` classes, plus class tests of `findCompatibleStudyGroups`. The real `MatchingService` runs with a Mockito `StudyGroupService`. |
 | `StudyGroupServiceTest` | JUnit unit tests of `canJoin` and `joinGroup` on the real service with a Mockito `StudyGroupRepository`. |
 | `ApiControllerTest` | Controller class tests of `GET /api/find` and `POST /api/join` with all services mocked. They check status codes and response bodies for each partition. |
 | `FindJoinIntegrationTest` | MockMvc internal integration tests with the real controller, services, JPA repositories, and H2. Students, preferences, and groups are created through the real HTTP endpoints. |
@@ -508,70 +508,71 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `MF-1` | Members below max (0 of 1) | `false`; group can be recommended | `MatchingServiceTest.getScoresEquivalentPartition.isAlreadyFulled.boundaries` (`0, 1`) |
-| `MF-2` | Members at max (1 of 1) | `true`; group excluded | `MatchingServiceTest.getScoresEquivalentPartition.isAlreadyFulled.boundaries` (`1, 1`) |
-| `MF-3` | Members above max (2 of 1) | `true`; group excluded | `MatchingServiceTest.getScoresEquivalentPartition.isAlreadyFulled.boundaries` (`2, 1`) |
+| `MF-1` | Members below max (0 of 1) | `false`; group can be recommended | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`0, 1`) |
+| `MF-2` | Members at max (1 of 1) | `true`; group excluded | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`1, 1`) |
+| `MF-3` | Members above max (2 of 1) | `true`; group excluded | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`2, 1`) |
 
 **`MatchingService.getSizeScore(preferredSize, groupMaxMembers)`** (preferred size 4)
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `MS-1` | Max at least 2 below preferred (2) | `0` | `MatchingServiceTest.getScoresEquivalentPartition.getSizeScore.boundaries` (`4, 2`) |
-| `MS-2` | Max 1 below preferred (3) | `20` | `MatchingServiceTest.getScoresEquivalentPartition.getSizeScore.boundaries` (`4, 3`) |
-| `MS-3` | Max equal to preferred (4) | `25` | `MatchingServiceTest.getScoresEquivalentPartition.getSizeScore.boundaries` (`4, 4`) |
-| `MS-4` | Max 1 above preferred (5) | `20` | `MatchingServiceTest.getScoresEquivalentPartition.getSizeScore.boundaries` (`4, 5`) |
-| `MS-5` | Max at least 2 above preferred (6) | `0` | `MatchingServiceTest.getScoresEquivalentPartition.getSizeScore.boundaries` (`4, 6`) |
+| `MS-1` | Max at least 2 below preferred (2) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 2`) |
+| `MS-2` | Max 1 below preferred (3) | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 3`) |
+| `MS-3` | Max equal to preferred (4) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 4`) |
+| `MS-4` | Max 1 above preferred (5) | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 5`) |
+| `MS-5` | Max at least 2 above preferred (6) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 6`) |
 
 **`MatchingService.getStyleScore(preferredStyles, groupStyles)`** (preferred `[collaborative, focused]`)
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `MY-1` | Group shares all preferred styles | `25` | `MatchingServiceTest.getScoresEquivalentPartition.getStyleScore.allShared` |
-| `MY-2` | Group shares some preferred styles | `20` | `MatchingServiceTest.getScoresEquivalentPartition.getStyleScore.someShared` |
-| `MY-3` | Group shares no preferred style | `0` | `MatchingServiceTest.getScoresEquivalentPartition.getStyleScore.noneShared` |
+| `MY-1` | Group shares all preferred styles | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.allShared` |
+| `MY-2` | Group shares some preferred styles | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.someShared` |
+| `MY-3` | Group shares no preferred style | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.noneShared` |
 
 **`MatchingService.getOverlapMinutes(preferredSlots, groupSlots)`** (student slot Monday 14:00–16:00)
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `MO-1` | Different day (Tuesday 14:00–16:00) | `0` | `MatchingServiceTest.getScoresEquivalentPartition.getOverlapMinutes.differentDay` |
-| `MO-2` | Same day, slots only touch (Monday 16:00–18:00) | `0` | `MatchingServiceTest.getScoresEquivalentPartition.getOverlapMinutes.sameDayTouching` |
-| `MO-3` | Partial overlap (Monday 15:00–17:00) | `60` | `MatchingServiceTest.getScoresEquivalentPartition.getOverlapMinutes.partialOverlap` |
-| `MO-4` | Group slot inside student slot (Monday 14:30–15:30) | `60` | `MatchingServiceTest.getScoresEquivalentPartition.getOverlapMinutes.containedOverlap` |
-| `MO-5` | Several overlapping slots (Monday and Thursday, 60 minutes each) | `120`; overlaps are summed | `MatchingServiceTest.getScoresEquivalentPartition.getOverlapMinutes.severalSlotsSummed` |
+| `MO-1` | Different day (Tuesday 14:00–16:00) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.differentDay` |
+| `MO-2` | Same day, slots only touch (Monday 16:00–18:00) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.sameDayTouching` |
+| `MO-3` | Partial overlap (Monday 15:00–17:00) | `60` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.partialOverlap` |
+| `MO-4` | Group slot inside student slot (Monday 14:30–15:30) | `60` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.containedOverlap` |
+| `MO-5` | Several overlapping slots (Monday and Thursday, 60 minutes each) | `120`; overlaps are summed | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.severalSlotsSummed` |
 
 **`MatchingService.getTimeScore(overlapMinutes)`**
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `MT-1` | No overlap (0) | `0` | `MatchingServiceTest.getScoresEquivalentPartition.getTimeScore.boundaries` (`0`) |
-| `MT-2` | 0 < minutes < 60 (1, 59) | `15` | `MatchingServiceTest.getScoresEquivalentPartition.getTimeScore.boundaries` (`1`, `59`) |
-| `MT-3` | 60 ≤ minutes < 120 (60, 61, 119) | `25` | `MatchingServiceTest.getScoresEquivalentPartition.getTimeScore.boundaries` (`60`, `61`, `119`) |
-| `MT-4` | minutes ≥ 120 (120, 121) | `30` | `MatchingServiceTest.getScoresEquivalentPartition.getTimeScore.boundaries` (`120`, `121`) |
+| `MT-1` | No overlap (0) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`0`) |
+| `MT-2` | 0 < minutes < 60 (1, 59) | `15` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`1`, `59`) |
+| `MT-3` | 60 ≤ minutes < 120 (60, 61, 119) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`60`, `61`, `119`) |
+| `MT-4` | minutes ≥ 120 (120, 121) | `30` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`120`, `121`) |
 
 **`MatchingService.getScores(student, candidates)`**
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `MG-1` | Full group (2 of 2) | Not in the score map | `MatchingServiceTest.getScoresEquivalentPartition.getScores.fullGroupExcludedAndOpenGroupScored` |
-| `MG-2` | Open group (1 of 4) with matching size, styles, and a 2-hour slot | Scored `25 + 25 + 30 = 80` | `MatchingServiceTest.getScoresEquivalentPartition.getScores.fullGroupExcludedAndOpenGroupScored` |
+| `MG-1` | Full group (2 of 2) | Not in the score map | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.fullGroupExcludedAndOpenGroupScored` |
+| `MG-2` | Open group (1 of 4) with matching size, styles, and a 2-hour slot | Scored `25 + 25 + 30 = 80` | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.fullGroupExcludedAndOpenGroupScored` |
 
 **`MatchingService.findCompatibleStudyGroups(student)`**
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `M1` | 0 candidates | Empty list | `MatchingServiceTest.findCompatibleStudyGroupsWithDoesNotMatchBasicCriteria` |
-| `M2` | Fewer than 3 candidates (2) | All candidates returned | `MatchingServiceTest.findCompatibleStudyGroups` |
-| `M3` | More than 3 candidates (5) | Top 3 returned in score order | `MatchingServiceTest.getScores` (class test) |
+| `M1` | 0 candidates | Empty list | `MatchingServiceTest.findCompatibleStudyGroupsWithDoesNotMatchBasicCriteria`; `MatchingServiceTest.FindCompatibleStudyGroupsEquivalencePartition.findCompatibleStudyGroupsWithZeroMatch` |
+| `M2` | Fewer than 3 candidates (1, 2) | All candidates returned | `MatchingServiceTest.findCompatibleStudyGroups`; `MatchingServiceTest.FindCompatibleStudyGroupsEquivalencePartition.findCompatibleStudyGroupsWithOneMatch` |
+| `M3` | More than 3 candidates (5) | Top 3 returned in score order | `MatchingServiceTest.getScores` (class test); `MatchingServiceTest.FindCompatibleStudyGroupsEquivalencePartition.findCompatibleStudyGroupsWithMoreThanThreeMatches` |
+| `M4` | Exactly 3 candidates | All 3 returned | `MatchingServiceTest.FindCompatibleStudyGroupsEquivalencePartition.findCompatibleStudyGroupsWithThreeMatches` |
 
 **`StudyGroupService.canJoin(group)`** (max members 5)
 
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
-| `CJ-1` | 4 of 5, recruiting | `true` | `StudyGroupServiceTest.canJoin.boundaries` (`5, 4, true`); `StudyGroupServiceTest.canJoinWhenSpaceAvailableAndRecruiting` |
-| `CJ-2` | 5 of 5, recruiting | `false` | `StudyGroupServiceTest.canJoin.boundaries` (`5, 5, true`); `StudyGroupServiceTest.canJoinWhenGroupIsFull` |
-| `CJ-3` | 6 of 5, recruiting | `false` | `StudyGroupServiceTest.canJoin.boundaries` (`5, 6, true`) |
-| `CJ-4` | 4 of 5, not recruiting | `false` | `StudyGroupServiceTest.canJoin.boundaries` (`5, 4, false`); `StudyGroupServiceTest.canJoinWhenNotRecruiting` |
+| `CJ-1` | 4 of 5, recruiting | `true` | `StudyGroupServiceTest.CanJoin.boundaries` (`5, 4, true`); `StudyGroupServiceTest.canJoinWhenSpaceAvailableAndRecruiting` |
+| `CJ-2` | 5 of 5, recruiting | `false` | `StudyGroupServiceTest.CanJoin.boundaries` (`5, 5, true`); `StudyGroupServiceTest.canJoinWhenGroupIsFull` |
+| `CJ-3` | 6 of 5, recruiting | `false` | `StudyGroupServiceTest.CanJoin.boundaries` (`5, 6, true`) |
+| `CJ-4` | 4 of 5, not recruiting | `false` | `StudyGroupServiceTest.CanJoin.boundaries` (`5, 4, false`); `StudyGroupServiceTest.canJoinWhenNotRecruiting` |
 
 **`StudyGroupService.joinGroup(student, group)`**
 
