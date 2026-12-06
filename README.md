@@ -739,7 +739,7 @@ Every component was developed on its own branch and merged into `main` through a
 **Tool used:** OpenAI Codex through the Codex application, with Git, Maven, JUnit, PostgreSQL, JaCoCo, Checkstyle, and PMD for inspection and verification.
 
 - **Iteration 1:** Codex assisted with the controller, registration DTOs and service, Mockito and MockMvc/H2 tests, H2 configuration debugging, and the API reference.
-- **Iteration 2:** Codex reviewed the branch and test baseline, extended the existing test classes, reproduced both PostgreSQL defects, edited the service and repository, ran clean verification, and drafted the registration documentation. The relevant code and test sections carry inline Codex attribution.
+- **Iteration 2:** Codex reviewed the branch and test baseline, extended the existing test classes, reproduced both PostgreSQL defects, edited the service and repository, ran clean verification, and drafted the registration documentation. Inline comments credit OpenAI Codex and identify Kevin Chuang as the reviewer. They distinguish assistance on existing work, modifications to existing code, and newly generated code and tests.
 
 **Representative prompts**
 

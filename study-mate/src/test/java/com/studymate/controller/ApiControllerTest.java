@@ -443,7 +443,8 @@ public class ApiControllerTest {
 
   // ---------- POST /api/students : registerStudent ----------
 
-  // AI-modified (OpenAI Codex): request, response, and error mapping assertions.
+  // AI-assisted (OpenAI Codex), reviewed by Kevin Chuang: original registration tests.
+  // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: request, response, and error mapping.
   @Test
   void registerStudentSuccessReturnsCreated() {
     // Arrange

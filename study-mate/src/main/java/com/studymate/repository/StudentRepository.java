@@ -12,7 +12,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
   boolean existsByStudentId(String studentId);
 
-  // AI-generated (OpenAI Codex): identify the constrained column independently of its name.
+  // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: identify the constrained column.
   @Query(
       value = """
           SELECT COUNT(*) = 1 AND COALESCE(MIN(k.column_name) = 'student_id', FALSE)

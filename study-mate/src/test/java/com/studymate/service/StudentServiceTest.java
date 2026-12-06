@@ -50,7 +50,8 @@ public class StudentServiceTest {
     student.setYear(1);
   }
 
-  // AI-modified (OpenAI Codex): registration partitions and repository interactions.
+  // AI-assisted (OpenAI Codex), reviewed by Kevin Chuang: original registration tests.
+  // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: expanded partitions and interactions.
   @ParameterizedTest
   @ValueSource(ints = {1, 2, Integer.MAX_VALUE})
   void registerStudentSuccess(int year) {

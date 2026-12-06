@@ -391,7 +391,7 @@ class LiveStudyMateApiTests {
     return JSON.readTree(response.body()).get("groupId").asLong();
   }
 
-  // AI-generated (OpenAI Codex): concurrent registration and committed student checks.
+  // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: concurrent registration and commits.
   @Test
   void independentClientsRegisterConcurrentlyAndCommitDistinctKeys() throws Exception {
     long before = students.count();

@@ -1,6 +1,7 @@
 package com.studymate;
 
-// AI-modified (OpenAI Codex): registration HTTP partitions and persistence assertions.
+// AI-assisted (OpenAI Codex), reviewed by Kevin Chuang: original MockMvc registration tests.
+// AI-modified (OpenAI Codex), reviewed by Kevin Chuang: HTTP partitions and persistence checks.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
