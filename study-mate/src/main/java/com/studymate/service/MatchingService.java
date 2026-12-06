@@ -83,6 +83,7 @@ public class MatchingService {
    * @return true if the group is full, false otherwise
    */
   boolean isAlreadyFulled(int currMemberNum, int maxMemberNum) {
+    // Fix bugs: currMember should be greater than equal to max member considering DB
     return currMemberNum >= maxMemberNum;
   }
 

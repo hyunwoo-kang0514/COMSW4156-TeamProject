@@ -99,7 +99,11 @@ public class ApiControllerTest {
   }
 
   // ---------- GET /api/find : findCompatibleStudyGroups ----------
+  // Partitions F1-F5 (see partition doc). F6 (missing header) and F7 (non-numeric studentId)
+  // are rejected by Spring before the handler runs, so they are covered by MockMvc integration
+  // tests. Result-count boundaries (0 / 1-3 / >3) are covered by MatchingServiceTest.
 
+  /** F1: invalid API key -> 401. */
   @Test
   void findCompatibleStudyGroupsWithInvalidApiKeyReturnsUnauthorized() throws Exception {
     // Arrange
@@ -112,6 +116,7 @@ public class ApiControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
   }
 
+  /** F2: student does not exist -> 404. */
   @Test
   void findCompatibleStudyGroupsWithNonExistentStudentReturnsNotFound() throws Exception {
     // Arrange
@@ -125,6 +130,7 @@ public class ApiControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
+  /** F3: student has no preference -> 400. */
   @Test
   void findCompatibleStudyGroupsWithoutPreferenceReturnsBadRequest() throws Exception {
     // Arrange
@@ -139,6 +145,7 @@ public class ApiControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
   }
 
+  /** F5: at least one match -> 200 with the ranked list. */
   @Test
   void findCompatibleStudyGroupsSuccessReturnsRankedMatches() throws Exception {
     // Arrange
@@ -156,6 +163,7 @@ public class ApiControllerTest {
     assertThat(response.getBody()).isEqualTo(matches);
   }
 
+  /** F4: no compatible group -> 200 with an empty list. */
   @Test
   void findCompatibleStudyGroupsWithNoCompatibleGroupsReturnsEmptyList() throws Exception {
     // Arrange
@@ -172,8 +180,11 @@ public class ApiControllerTest {
     assertThat((List<?>) response.getBody()).isEmpty();
   }
 
-  // ---------- GET /api/join : joinStudyGroup ----------
+  // ---------- POST /api/join : joinStudyGroup ----------
+  // Partitions J1-J6 and J8 (see partition doc). canJoin == false covers both "full" and
+  // "not recruiting"; their boundaries are tested in StudyGroupServiceTest.
 
+  /** J1: invalid API key -> 401, nothing joined. */
   @Test
   void joinStudyGroupWithInvalidApiKeyReturnsUnauthorized() {
     // Arrange
@@ -187,6 +198,7 @@ public class ApiControllerTest {
     verify(studyGroupService, never()).joinGroup(student, studyGroup);
   }
 
+  /** J2: student does not exist -> 400, nothing joined. */
   @Test
   void joinStudyGroupWithNonExistentStudentReturnsBadRequest() {
     // Arrange
@@ -202,6 +214,7 @@ public class ApiControllerTest {
     verify(studyGroupService, never()).joinGroup(student, studyGroup);
   }
 
+  /** J3: group does not exist -> 400, nothing joined. */
   @Test
   void joinStudyGroupWithNonExistentGroupReturnsBadRequest() {
     // Arrange
@@ -217,6 +230,7 @@ public class ApiControllerTest {
     verify(studyGroupService, never()).joinGroup(student, studyGroup);
   }
 
+  /** J4: already a member -> 200 with the current group (idempotent), nothing joined. */
   @Test
   void joinStudyGroupWhenAlreadyMemberIsIdempotentAndReturnsOk() {
     // Arrange: duplicate join request for a student who is already in the group
@@ -234,6 +248,7 @@ public class ApiControllerTest {
     verify(studyGroupService, never()).joinGroup(student, studyGroup);
   }
 
+  /** J5: group cannot be joined (full or not recruiting) -> 400, nothing joined. */
   @Test
   void joinStudyGroupWhenGroupFullReturnsBadRequest() {
     // Arrange
@@ -251,6 +266,7 @@ public class ApiControllerTest {
     verify(studyGroupService, never()).joinGroup(student, studyGroup);
   }
 
+  /** J6: valid join -> 200 and the student is added. */
   @Test
   void joinStudyGroupSuccessAddsMemberAndReturnsOk() {
     // Arrange
@@ -268,6 +284,50 @@ public class ApiControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(studyGroup);
     verify(studyGroupService).joinGroup(student, studyGroup);
+  }
+
+  /** J8a: missing body -> 400 before any database lookup. */
+  @Test
+  void joinStudyGroupWithMissingBodyReturnsBadRequest() {
+    // Arrange
+    when(studyMateApiService.validateApiKey(VALID_KEY)).thenReturn(true);
+
+    // Act
+    ResponseEntity<?> response = apiController.joinStudyGroup(VALID_KEY, null);
+
+    // Assert
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    verify(studentService, never()).findStudentById(any());
+  }
+
+  /** J8b: missing studentId -> 400 before any database lookup. */
+  @Test
+  void joinStudyGroupWithMissingStudentIdReturnsBadRequest() {
+    // Arrange
+    when(studyMateApiService.validateApiKey(VALID_KEY)).thenReturn(true);
+    joinGroupRequest.setStudentId(null);
+
+    // Act
+    ResponseEntity<?> response = apiController.joinStudyGroup(VALID_KEY, joinGroupRequest);
+
+    // Assert
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    verify(studentService, never()).findStudentById(any());
+  }
+
+  /** J8c: missing groupId -> 400 before any database lookup. */
+  @Test
+  void joinStudyGroupWithMissingGroupIdReturnsBadRequest() {
+    // Arrange
+    when(studyMateApiService.validateApiKey(VALID_KEY)).thenReturn(true);
+    joinGroupRequest.setGroupId(null);
+
+    // Act
+    ResponseEntity<?> response = apiController.joinStudyGroup(VALID_KEY, joinGroupRequest);
+
+    // Assert
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    verify(studyGroupService, never()).findStudyGroupById(any());
   }
 
   // Preference API Testing

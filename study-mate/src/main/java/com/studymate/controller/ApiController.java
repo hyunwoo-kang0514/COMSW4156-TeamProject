@@ -251,16 +251,23 @@ public class ApiController {
    * @param apiKey api key
    * @param request body containing the student id and the target group id
    * @return 200 with the updated group on success (also if already a member), 401 if the API key is
-   *     invalid, 400 if the student or group does not exist, or the group is already full
+   *     invalid, 400 if the body or either id is missing, the student or group does not exist, or
+   *     the group cannot be joined
    */
   @PostMapping("/join")
   public ResponseEntity<?> joinStudyGroup(
       @RequestHeader("X-API-KEY") final String apiKey,
-      @RequestBody final JoinGroupRequest request) {
+      @RequestBody(required = false) final JoinGroupRequest request) {
     // Validate whether API key is valid
     if (!studyMateApiService.validateApiKey(apiKey)) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
+
+    // Both ids are required; reject before touching the database
+    if (request == null || request.getStudentId() == null || request.getGroupId() == null) {
+      return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+    }
+
     Student student = studentService.findStudentById(request.getStudentId());
     StudyGroup studyGroup = studyGroupService.findStudyGroupById(request.getGroupId());
 
