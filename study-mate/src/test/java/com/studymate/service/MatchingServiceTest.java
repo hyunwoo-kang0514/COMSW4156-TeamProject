@@ -343,13 +343,163 @@ public class MatchingServiceTest {
   }
 
   /**
-   * Equivalent partition testing for getScores()
+   * Equivalent partition testing for findCompatibleStudyGroups().
    */
   @Nested
-  class getScoresEquivalentPartition {
+  class FindCompatibleStudyGroupsEquivalencePartition {
 
-    /** Equivalent Partitioning:
+    /**
+     * Equivalent Partitioning.
      *
+     * <pre>
+     *  partition     condition                                 boundary (test cases will use)
+     *  c1. INVALID   Match result < 0                          Match result != -1
+     *  c2. VALID     Match result = 0                          Match result == 0
+     *  c3. VALID     Match result >= 1 && Match result <= 3    Match result == 1 and == 3
+     *  c4. INVALID   Match result > 3                          Match result != 4
+     * </pre>
+     */
+
+    @Test
+    void findCompatibleStudyGroupsWithZeroMatch() {
+      // Arrange
+      // c2: no candidates -> empty result
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(new ArrayList<>());
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+      // Assert (Covers c1 and c2)
+      assertThat(res.size()).isNotEqualTo(-1);
+      assertThat(res.size()).isEqualTo(0);
+    }
+
+    @Test
+    void findCompatibleStudyGroupsWithOneMatch() {
+      // Arrange
+      // c3 lower boundary: exactly 1 candidate -> 1 match
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      List<StudyGroup> candidates = new ArrayList<>();
+      candidates.add(studyGroup);                      // 2/4 members, not full
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(candidates);
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+
+      // Assert (Covers half of c3)
+      assertThat(res.size()).isEqualTo(1);
+    }
+
+    @Test
+    void findCompatibleStudyGroupsWithThreeMatches() {
+      // Arrange
+      // c3 upper boundary: exactly 3 candidates -> 3 matches (= MAX_MATCH_RESULT)
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      // setUp() never sets studyGroup3's schedules and styles; scoring would throw a
+      // NullPointerException on them, so set them here
+      studyGroup3.setSchedules(new ArrayList<>(List.of(timeSlot)));
+      studyGroup3.setStudyStyles(new ArrayList<>(List.of("focused")));
+
+      List<StudyGroup> candidates = new ArrayList<>();
+      candidates.add(studyGroup);                      // 2/4 members
+      candidates.add(studyGroup2);                     // 1/3 members
+      candidates.add(studyGroup3);                     // 2/10 members (memberIds list)
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(candidates);
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+      // Assert (covers rest half of c3)
+      assertThat(res.size()).isEqualTo(3);
+    }
+
+    @Test
+    void findCompatibleStudyGroupsWithMoreThanThreeMatches() {
+      // Arrange
+      // c3 upper boundary: exactly 3 candidates -> 3 matches (= MAX_MATCH_RESULT)
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      StudyGroup studyGroup4 = new StudyGroup();
+      studyGroup4.setGroupId(4L);
+      studyGroup4.setName("Extra Group");
+      studyGroup4.setSchool("Columbia");
+      studyGroup4.setCourse("COMS4156");
+      studyGroup4.setMemberIds(new ArrayList<>(List.of("someone")));
+      studyGroup4.setMaxMembers(4);
+      studyGroup4.setNumMembers(1);
+      studyGroup4.setSchedules(new ArrayList<>(List.of(timeSlot2)));
+      studyGroup4.setStudyStyles(new ArrayList<>(List.of("collaborative")));
+      studyGroup4.setMeetingMode("in-person");
+      studyGroup4.setRecruiting(true);
+
+      // setUp() never sets studyGroup3's schedules and styles; scoring would throw a
+      // NullPointerException on them, so set them here
+      studyGroup3.setSchedules(new ArrayList<>(List.of(timeSlot)));
+      studyGroup3.setStudyStyles(new ArrayList<>(List.of("focused")));
+
+      List<StudyGroup> candidates = new ArrayList<>();
+      candidates.add(studyGroup);                      // 2/4 members
+      candidates.add(studyGroup2);                     // 1/3 members
+      candidates.add(studyGroup3);                     // 2/10 members (memberIds list)
+      candidates.add(studyGroup3);                     // 2/10 members (memberIds list)
+      candidates.add(studyGroup4);
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(candidates);
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+      // Assert (covers c4)
+      assertThat(res.size()).isEqualTo(3);
+      assertThat(res.size()).isNotEqualTo(4);
+
+    }
+
+  }
+
+
+  /**
+   * Equivalent partition testing for getScores().
+   */
+  @Nested
+  class GetScoresEquivalentPartition {
+
+    /**
+     * Equivalent Partitioning.
+     *
+     * <pre>
      *  c1. False                     c2. True                     c3. True
      *
      *  currMember < maxMember       currMember == maxMember       currMember > maxMember
@@ -358,23 +508,25 @@ public class MatchingServiceTest {
      *
      *  just below 1                 matches                       just above 1
      *  0 < 1                        1 == 1                        2 >= 1
-     *
-     **/
+     * </pre>
+     */
     @Nested
-    class isAlreadyFulled {
+    class IsAlreadyFulled {
       @ParameterizedTest
       @CsvSource({
-              "0, 1, false",
-              "1, 1, true",
-              "2, 1, true"
+          "0, 1, false",
+          "1, 1, true",
+          "2, 1, true"
       })
       void boundaries(int currMembers, int maxMembers, boolean expected) {
         assertThat(matchingService.isAlreadyFulled(currMembers, maxMembers)).isEqualTo(expected);
       }
     }
 
-    /** Equivalent Partitioning (student's preferred size = 4):
+    /**
+     * Equivalent Partitioning (student's preferred size = 4).
      *
+     * <pre>
      *  c1. 0            c2. 20           c3. 25           c4. 20           c5. 0
      *
      *  max <= pref-2    max == pref-1    max == pref      max == pref+1    max >= pref+2
@@ -382,25 +534,27 @@ public class MatchingServiceTest {
      *  Boundary Analysis (test cases will use):
      *
      *  2                3                4                5                6
-     *
-     **/
+     * </pre>
+     */
     @Nested
-    class getSizeScore {
+    class GetSizeScore {
       @ParameterizedTest
       @CsvSource({
-              "4, 2, 0",
-              "4, 3, 20",
-              "4, 4, 25",
-              "4, 5, 20",
-              "4, 6, 0"
+          "4, 2, 0",
+          "4, 3, 20",
+          "4, 4, 25",
+          "4, 5, 20",
+          "4, 6, 0"
       })
       void boundaries(int prefSize, int groupMaxMember, int expected) {
         assertThat(matchingService.getSizeScore(prefSize, groupMaxMember)).isEqualTo(expected);
       }
     }
 
-    /** Equivalent Partitioning (student's preferred styles = [collaborative, focused]):
+    /**
+     * Equivalent Partitioning (student's preferred styles = [collaborative, focused]).
      *
+     * <pre>
      *  c1. 25                        c2. 20                        c3. 0
      *
      *  all styles shared             at least one shared           none shared
@@ -409,10 +563,10 @@ public class MatchingServiceTest {
      *
      *  [collaborative, focused,      [focused]                     [independent]
      *   independent]
-     *
-     **/
+     * </pre>
+     */
     @Nested
-    class getStyleScore {
+    class GetStyleScore {
       private final List<String> prefStyles = List.of("collaborative", "focused");
 
       @Test
@@ -434,8 +588,10 @@ public class MatchingServiceTest {
       }
     }
 
-    /** Equivalent Partitioning (student slot = Monday 14:00-16:00):
+    /**
+     * Equivalent Partitioning (student slot = Monday 14:00-16:00).
      *
+     * <pre>
      *  c1. 0              c2. 0               c3. partial        c4. contained      c5. summed
      *
      *  different day      same day, touching  partly overlaps    one inside other   several slots
@@ -444,10 +600,10 @@ public class MatchingServiceTest {
      *
      *  Tue 14:00-16:00    Mon 16:00-18:00     Mon 15:00-17:00    Mon 14:30-15:30    Mon + Thu
      *  -> 0               -> 0                -> 60              -> 60              -> 120
-     *
-     **/
+     * </pre>
+     */
     @Nested
-    class getOverlapMinutes {
+    class GetOverlapMinutes {
 
       @Test
       void differentDay() {
@@ -480,17 +636,19 @@ public class MatchingServiceTest {
       @Test
       void severalSlotsSummed() {
         List<TimeSlot> pref =
-                List.of(
-                        slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
+            List.of(
+                slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
         List<TimeSlot> group =
-                List.of(
-                        slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
+            List.of(
+                slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
         assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(120);
       }
     }
 
-    /** Equivalent Partitioning:
+    /**
+     * Equivalent Partitioning.
      *
+     * <pre>
      *  c1. 0              c2. 15               c3. 25                c4. 30
      *
      *  no overlap         0 < minutes < 60     60 <= minutes < 120   minutes >= 120
@@ -498,28 +656,30 @@ public class MatchingServiceTest {
      *  Boundary Analysis (test cases will use):
      *
      *  0                  1, 59                60, 61, 119           120, 121
-     *
-     **/
+     * </pre>
+     */
     @Nested
-    class getTimeScore {
+    class GetTimeScore {
       @ParameterizedTest
       @CsvSource({
-              "0, 0",
-              "1, 15",
-              "59, 15",
-              "60, 25",
-              "61, 25",
-              "119, 25",
-              "120, 30",
-              "121, 30"
+          "0, 0",
+          "1, 15",
+          "59, 15",
+          "60, 25",
+          "61, 25",
+          "119, 25",
+          "120, 30",
+          "121, 30"
       })
       void boundaries(long overlapMinutes, int expected) {
         assertThat(matchingService.getTimeScore(overlapMinutes)).isEqualTo(expected);
       }
     }
 
-    /** Equivalent Partitioning:
+    /**
+     * Equivalent Partitioning.
      *
+     * <pre>
      *  c1. excluded                          c2. included with total score
      *
      *  group is already full                 group has open seats
@@ -528,10 +688,10 @@ public class MatchingServiceTest {
      *
      *  max 2, members 2                      max 4, members 1, same styles, same 2-hour slot
      *  -> not in the map                     -> 25 + 25 + 30 = 80
-     *
-     **/
+     * </pre>
+     */
     @Nested
-    class getScores {
+    class GetScores {
 
       @Test
       void fullGroupExcludedAndOpenGroupScored() {
