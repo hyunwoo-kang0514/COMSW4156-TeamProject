@@ -15,8 +15,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class MatchingService {
 
-  private final StudyGroupService studyGroupService;
   private static final int MAX_MATCH_RESULT = 3;
+  private final StudyGroupService studyGroupService;
 
   public MatchingService(final StudyGroupService studyGroupService) {
     this.studyGroupService = studyGroupService;
@@ -32,10 +32,10 @@ public class MatchingService {
     // Get study groups that meet basic criteria: still recruiting, match school, match course,
     // match mode
     List<StudyGroup> candidates =
-        studyGroupService.getCandidateGroups(
-            student.getSchool(),
-            student.getPreference().getCourse(),
-            student.getPreference().getMeetingMode());
+            studyGroupService.getCandidateGroups(
+                    student.getSchool(),
+                    student.getPreference().getCourse(),
+                    student.getPreference().getMeetingMode());
 
     // if there is no study groups that match basic criteria, just return
     if (candidates.isEmpty()) {
@@ -44,82 +44,131 @@ public class MatchingService {
     return getMatchResult(getScores(student, candidates));
   }
 
-  private Map<StudyGroup, Integer> getScores(Student student, List<StudyGroup> candidates) {
-
+  /**
+   * Scores each candidate group against the student's preference.
+   *
+   * <p>Groups that are already full are skipped. Each remaining group gets a size score, a
+   * study-style score and a time-overlap score, for a maximum of 80 points.
+   *
+   * @param student the student whose preference is used for scoring
+   * @param candidates groups that already match school, course and meeting mode
+   * @return a map from each non-full candidate group to its total score
+   */
+  Map<StudyGroup, Integer> getScores(Student student, List<StudyGroup> candidates) {
     List<TimeSlot> prefTimes = student.getPreference().getAvailableTimes();
     List<String> prefStyles = student.getPreference().getStudyStyles();
     int prefSize = student.getPreference().getPreferredGroupSize();
     Map<StudyGroup, Integer> scores = new HashMap<>();
 
-    // Ranking top 3 groups
     for (StudyGroup group : candidates) {
-      int score = 0;
-      // case that say it is recruiting but already fulled
-      if (group.getMemberIds().size() == group.getMaxMembers()) {
+      // Skip groups that are already full
+      if (isAlreadyFulled(group.getMemberIds().size(), group.getMaxMembers())) {
         continue;
       }
+      int score = 0;
+      score += getSizeScore(prefSize, group.getMaxMembers());
+      score += getStyleScore(prefStyles, group.getStudyStyles());
+      score += getTimeScore(getOverlapMinutes(prefTimes, group.getSchedules()));
 
-      // assume that group size must be greater or equal than two
-      if (group.getMaxMembers() == prefSize) {
-        score += 25;
-      } else if (group.getMaxMembers() >= prefSize - 1 && group.getMaxMembers() <= prefSize + 1) {
-        score += 20;
-      }
-
-      // Assume that user and group must select at least two study styles and there is three in
-      // total, which are unique
-      int matchStyle = 0;
-      for (String studentStyle : prefStyles) {
-        for (String groupStyle : group.getStudyStyles()) {
-          if (studentStyle.equals(groupStyle)) {
-            matchStyle++;
-          }
-        }
-      }
-
-      if (matchStyle == prefStyles.size()) {
-        score += 25;
-      } else if (matchStyle >= 1) {
-        score += 20;
-      }
-
-      // Calculate total overlapping time in minutes
-      long overlapMinutes = 0;
-
-      for (TimeSlot prefTime : prefTimes) {
-        for (TimeSlot groupTime : group.getSchedules()) {
-
-          // Different day -> cannot overlap
-          if (prefTime.getDay() != groupTime.getDay()) {
-            continue;
-          }
-          // Later start time
-          LocalTime overlapStart =
-              prefTime.getStartTime().isAfter(groupTime.getStartTime())
-                  ? prefTime.getStartTime()
-                  : groupTime.getStartTime();
-          // Earlier end time
-          LocalTime overlapEnd =
-              prefTime.getEndTime().isBefore(groupTime.getEndTime())
-                  ? prefTime.getEndTime()
-                  : groupTime.getEndTime();
-          // If start < end, there is an overlap
-          if (overlapStart.isBefore(overlapEnd)) {
-            overlapMinutes += Duration.between(overlapStart, overlapEnd).toMinutes();
-          }
-        }
-      }
-      if (overlapMinutes >= 120) {
-        score += 30;
-      } else if (overlapMinutes >= 60) {
-        score += 25;
-      } else if (overlapMinutes > 0) {
-        score += 15;
-      }
-      // the total is 80
       scores.put(group, score);
     }
     return scores;
+  }
+
+  /**
+   * Checks whether a group has no open seats left.
+   *
+   * @param currMemberNum current number of members in the group
+   * @param maxMemberNum maximum number of members the group accepts
+   * @return true if the group is full, false otherwise
+   */
+  boolean isAlreadyFulled(int currMemberNum, int maxMemberNum) {
+    // Fix bugs: currMember should be greater than equal to max member considering DB
+    return currMemberNum >= maxMemberNum;
+  }
+
+  /**
+   * Scores how close the group's capacity is to the student's preferred group size.
+   *
+   * @param studentPrefSize the student's preferred group size
+   * @param groupMaxMember the group's maximum number of members
+   * @return 25 if they are equal, 20 if they differ by one, 0 otherwise
+   */
+  int getSizeScore(int studentPrefSize, int groupMaxMember) {
+    if (studentPrefSize == groupMaxMember) {
+      return 25;
+    }
+    if (Math.abs(studentPrefSize - groupMaxMember) == 1) {
+      return 20;
+    }
+    return 0;
+  }
+
+  /**
+   * Scores how many of the student's preferred study styles the group shares.
+   *
+   * <p>Study styles are assumed to be unique within each list.
+   *
+   * @param studentPrefStyles the student's preferred study styles
+   * @param groupPrefStyles the group's study styles
+   * @return 25 if all of the student's styles are shared, 20 if at least one is, 0 otherwise
+   */
+  int getStyleScore(List<String> studentPrefStyles, List<String> groupPrefStyles) {
+    long shared = studentPrefStyles.stream().filter(groupPrefStyles::contains).count();
+    if (shared == studentPrefStyles.size()) {
+      return 25;
+    }
+    return shared >= 1 ? 20 : 0;
+  }
+
+  /**
+   * Computes the total weekly minutes in which two sets of time slots overlap.
+   *
+   * <p>Slots on different days never overlap, and slots that only touch (one ends when the other
+   * starts) count as zero minutes.
+   *
+   * @param studentPreferredStudyTimes the student's available time slots
+   * @param groupStudyTimes the group's scheduled time slots
+   * @return the total number of overlapping minutes
+   */
+  long getOverlapMinutes(
+          List<TimeSlot> studentPreferredStudyTimes, List<TimeSlot> groupStudyTimes) {
+    long total = 0;
+    for (TimeSlot p : studentPreferredStudyTimes) {
+      for (TimeSlot g : groupStudyTimes) {
+        if (p.getDay() != g.getDay()) {
+          continue;
+        }
+        // Later start time and earlier end time
+        LocalTime start =
+                p.getStartTime().isAfter(g.getStartTime()) ? p.getStartTime() : g.getStartTime();
+        LocalTime end =
+                p.getEndTime().isBefore(g.getEndTime()) ? p.getEndTime() : g.getEndTime();
+        if (start.isBefore(end)) {
+          total += Duration.between(start, end).toMinutes();
+        }
+      }
+    }
+    return total;
+  }
+
+  /**
+   * Scores the amount of weekly time overlap between the student and the group.
+   *
+   * @param overlapMinutes total overlapping minutes per week
+   * @return 30 if at least 120, 25 if at least 60, 15 if more than 0, 0 otherwise
+   */
+  int getTimeScore(long overlapMinutes) {
+    if (overlapMinutes >= 120) {
+      return 30;
+    }
+    if (overlapMinutes >= 60) {
+      return 25;
+    }
+    if (overlapMinutes > 0) {
+      return 15;
+    }
+    return 0;
   }
 
   /**
