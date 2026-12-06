@@ -1,6 +1,6 @@
 package com.studymate.service;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,7 +9,6 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.studymate.domain.Student;
 import com.studymate.domain.StudyGroup;
 import com.studymate.domain.TimeSlot;
@@ -19,8 +18,11 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -230,14 +232,44 @@ public class StudyGroupServiceTest {
 
     // Assert
     assertThat(result.getNumMembers()).isEqualTo(sizeBefore + 1);
+    assertThat(result.getMemberIds()).contains("new-member");
     verify(studyGroupRepository).save(studyGroup);
-
-    int i = 0;
-    for (String id : studyGroup.getMemberIds()) {
-      assertThat(id).isEqualTo(studyGroup.getMemberIds().get(i));
-      i++;
-    }
   }
+
+  @Nested
+  class canJoin {
+    /**
+     * Equivalent Partition maxGroupMember = 5:
+     *
+     * c1. less than 5   c2. equal to 5    c3. greater than 5
+     *
+     * true              false             false
+     *
+     * Boundary Analysis:
+     *
+     * curMember = 4    curMember = 5     curMember = 6
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "5, 4, true, true",
+            "5, 5, true, false",
+            "5, 6, true, false",
+            "5, 4, false, false" // just to verify whether isRecruting works
+    })
+    void boundaries(int maxMember, int curMember, boolean isRecruiting, boolean result) {
+      StudyGroup group = new StudyGroup();
+      group.setMaxMembers(maxMember);
+      group.setNumMembers(curMember);
+      group.setRecruiting(isRecruiting);
+      assertThat(studyGroupService.canJoin(group)).isEqualTo(result);
+    }
+
+
+  }
+
+
+
+
 
   // ---------- leaveGroup ----------
   // AI-generated (Claude Code), reviewed by Ziyue Fang. See README "AI Documentation".
