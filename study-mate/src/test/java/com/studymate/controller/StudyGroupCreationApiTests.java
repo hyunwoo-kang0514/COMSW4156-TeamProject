@@ -23,6 +23,7 @@ import java.time.DayOfWeek;
 import java.util.List;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -68,153 +69,174 @@ class StudyGroupCreationApiTests {
             .build();
   }
 
-  @Test
-  void bindsJsonCallsServiceAndReturnsSavedGroup() throws Exception {
-    when(apiService.validateApiKey("valid-key")).thenReturn(true);
-    StudyGroup saved = new StudyGroup();
-    saved.setGroupId(42L);
-    saved.setName("Study Buddies");
-    saved.setSchool("Columbia");
-    saved.setMemberIds(List.of("abc123"));
-    saved.setNumMembers(1);
-    saved.setRecruiting(true);
-    when(groupService.createStudyGroup(any())).thenReturn(saved);
+  @Nested
+  class CreationResponses {
 
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "valid-key")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(VALID_JSON))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.groupId").value(42))
-        .andExpect(jsonPath("$.school").value("Columbia"))
-        .andExpect(jsonPath("$.memberIds[0]").value("abc123"))
-        .andExpect(jsonPath("$.numMembers").value(1))
-        .andExpect(jsonPath("$.recruiting").value(true));
+    /** G-A01: Return the saved group. */
+    @Test
+    void bindsJsonCallsServiceAndReturnsSavedGroup() throws Exception {
+      when(apiService.validateApiKey("valid-key")).thenReturn(true);
+      StudyGroup saved = new StudyGroup();
+      saved.setGroupId(42L);
+      saved.setName("Study Buddies");
+      saved.setSchool("Columbia");
+      saved.setMemberIds(List.of("abc123"));
+      saved.setNumMembers(1);
+      saved.setRecruiting(true);
+      when(groupService.createStudyGroup(any())).thenReturn(saved);
 
-    ArgumentCaptor<CreateStudyGroupRequest> captured =
-        ArgumentCaptor.forClass(CreateStudyGroupRequest.class);
-    verify(groupService).createStudyGroup(captured.capture());
-    assertEquals(7L, captured.getValue().getCreatorStudentId());
-    assertEquals("Study Buddies", captured.getValue().getName());
-    assertEquals("COMS W4156", captured.getValue().getCourse());
-    assertEquals(4, captured.getValue().getMaxMembers());
-    assertEquals(List.of("DISCUSSION"), captured.getValue().getStudyStyles());
-    assertEquals("ONLINE", captured.getValue().getMeetingMode());
-    assertEquals(DayOfWeek.MONDAY, captured.getValue().getSchedules().get(0).getDay());
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "valid-key")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(VALID_JSON))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.groupId").value(42))
+          .andExpect(jsonPath("$.school").value("Columbia"))
+          .andExpect(jsonPath("$.memberIds[0]").value("abc123"))
+          .andExpect(jsonPath("$.numMembers").value(1))
+          .andExpect(jsonPath("$.recruiting").value(true));
+
+      ArgumentCaptor<CreateStudyGroupRequest> captured =
+          ArgumentCaptor.forClass(CreateStudyGroupRequest.class);
+      verify(groupService).createStudyGroup(captured.capture());
+      assertEquals(7L, captured.getValue().getCreatorStudentId());
+      assertEquals("Study Buddies", captured.getValue().getName());
+      assertEquals("COMS W4156", captured.getValue().getCourse());
+      assertEquals(4, captured.getValue().getMaxMembers());
+      assertEquals(List.of("DISCUSSION"), captured.getValue().getStudyStyles());
+      assertEquals("ONLINE", captured.getValue().getMeetingMode());
+      assertEquals(DayOfWeek.MONDAY, captured.getValue().getSchedules().get(0).getDay());
+    }
+
+    /** G-A05: Unknown creator. */
+    @Test
+    void mapsMissingStudentToNotFound() throws Exception {
+      when(apiService.validateApiKey("valid-key")).thenReturn(true);
+      when(groupService.createStudyGroup(any()))
+          .thenThrow(new NoSuchElementException("Student not found for ID 7"));
+
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "valid-key")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(VALID_JSON))
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.error").value("Student not found for ID 7"));
+    }
+
+    /** G-A06: Invalid group. */
+    @Test
+    void mapsInvalidGroupToBadRequest() throws Exception {
+      when(apiService.validateApiKey("valid-key")).thenReturn(true);
+      when(groupService.createStudyGroup(any()))
+          .thenThrow(new IllegalArgumentException("maxMembers must be at least 2."));
+
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "valid-key")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(VALID_JSON))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error").value("maxMembers must be at least 2."));
+    }
   }
 
-  @Test
-  void rejectsMissingKeyBeforeCallingService() throws Exception {
-    mvc.perform(post("/api/groups").contentType(MediaType.APPLICATION_JSON).content(VALID_JSON))
-        .andExpect(status().isUnauthorized());
-    verifyNoInteractions(apiService, groupService);
+  @Nested
+  class Authentication {
+
+    /** G-A02: Missing API key. */
+    @Test
+    void rejectsMissingKeyBeforeCallingService() throws Exception {
+      mvc.perform(post("/api/groups").contentType(MediaType.APPLICATION_JSON).content(VALID_JSON))
+          .andExpect(status().isUnauthorized());
+      verifyNoInteractions(apiService, groupService);
+    }
+
+    /** G-A03: Blank API key. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void rejectsBlankKeyBeforeCallingValidator(String key) throws Exception {
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", key)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(VALID_JSON))
+          .andExpect(status().isUnauthorized());
+      verifyNoInteractions(apiService, groupService);
+    }
+
+    /** G-A04: Unrecognized API key. */
+    @Test
+    void rejectsKeyWhenValidatorReturnsFalse() throws Exception {
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "invalid-key")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(VALID_JSON))
+          .andExpect(status().isUnauthorized());
+      verify(apiService).validateApiKey("invalid-key");
+      verifyNoInteractions(groupService);
+    }
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"", " "})
-  void rejectsBlankKeyBeforeCallingValidator(String key) throws Exception {
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", key)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(VALID_JSON))
-        .andExpect(status().isUnauthorized());
-    verifyNoInteractions(apiService, groupService);
-  }
+  @Nested
+  class RequestFormat {
 
-  @Test
-  void rejectsKeyWhenValidatorReturnsFalse() throws Exception {
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "invalid-key")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(VALID_JSON))
-        .andExpect(status().isUnauthorized());
-    verify(apiService).validateApiKey("invalid-key");
-    verifyNoInteractions(groupService);
-  }
+    /** G-A07: Missing or unreadable JSON. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "",
+          "null",
+          "{",
+          "[]",
+          "{\"creatorStudentId\":\"not-a-number\"}",
+          "{\"schedules\":[{\"day\":\"NOT_A_DAY\"}]}",
+          "{\"schedules\":[{\"startTime\":\"not-a-time\"}]}"
+        })
+    void rejectsMissingOrMalformedJsonBeforeCallingService(String body) throws Exception {
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "valid-key")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isBadRequest());
+      verifyNoInteractions(apiService, groupService);
+    }
 
-  @Test
-  void mapsMissingStudentToNotFound() throws Exception {
-    when(apiService.validateApiKey("valid-key")).thenReturn(true);
-    when(groupService.createStudyGroup(any()))
-        .thenThrow(new NoSuchElementException("Student not found for ID 7"));
+    /** G-A08: Server-controlled or unknown field. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "groupId",
+          "school",
+          "memberIds",
+          "numMembers",
+          "isRecruiting",
+          "recruiting",
+          "studySytles"
+        })
+    void rejectsForbiddenOrMisspelledJsonFields(String field) throws Exception {
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "valid-key")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"" + field + "\":null}"))
+          .andExpect(status().isBadRequest());
+      verifyNoInteractions(groupService);
+    }
 
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "valid-key")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(VALID_JSON))
-        .andExpect(status().isNotFound())
-        .andExpect(jsonPath("$.error").value("Student not found for ID 7"));
-  }
-
-  @Test
-  void mapsInvalidGroupToBadRequest() throws Exception {
-    when(apiService.validateApiKey("valid-key")).thenReturn(true);
-    when(groupService.createStudyGroup(any()))
-        .thenThrow(new IllegalArgumentException("maxMembers must be at least 2."));
-
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "valid-key")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(VALID_JSON))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.error").value("maxMembers must be at least 2."));
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "",
-        "null",
-        "{",
-        "[]",
-        "{\"creatorStudentId\":\"not-a-number\"}",
-        "{\"schedules\":[{\"day\":\"NOT_A_DAY\"}]}",
-        "{\"schedules\":[{\"startTime\":\"not-a-time\"}]}"
-      })
-  void rejectsMissingOrMalformedJsonBeforeCallingService(String body) throws Exception {
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "valid-key")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body))
-        .andExpect(status().isBadRequest());
-    verifyNoInteractions(apiService, groupService);
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "groupId",
-        "school",
-        "memberIds",
-        "numMembers",
-        "isRecruiting",
-        "recruiting",
-        "studySytles"
-      })
-  void rejectsForbiddenOrMisspelledJsonFields(String field) throws Exception {
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "valid-key")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"" + field + "\":null}"))
-        .andExpect(status().isBadRequest());
-    verifyNoInteractions(groupService);
-  }
-
-  @Test
-  void rejectsUnsupportedContentType() throws Exception {
-    mvc.perform(
-            post("/api/groups")
-                .header("X-API-KEY", "valid-key")
-                .contentType(MediaType.TEXT_PLAIN)
-                .content(VALID_JSON))
-        .andExpect(status().isUnsupportedMediaType());
-    verifyNoInteractions(groupService);
+    /** G-A09: Unsupported content type. */
+    @Test
+    void rejectsUnsupportedContentType() throws Exception {
+      mvc.perform(
+              post("/api/groups")
+                  .header("X-API-KEY", "valid-key")
+                  .contentType(MediaType.TEXT_PLAIN)
+                  .content(VALID_JSON))
+          .andExpect(status().isUnsupportedMediaType());
+      verifyNoInteractions(groupService);
+    }
   }
 }

@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -67,153 +68,192 @@ class StudyGroupCreationTests {
     request.setMeetingMode("ONLINE");
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"ONLINE", "IN_PERSON", "HYBRID"})
-  void createsGroupWithServerDefaultsAndReturnsRepositoryResult(String mode) {
-    request.setMeetingMode(" " + mode + " ");
-    when(studentService.findStudentById(7L)).thenReturn(creator);
-    when(repository.save(any(StudyGroup.class)))
-        .thenAnswer(
-            invocation -> {
-              StudyGroup group = invocation.getArgument(0);
-              assertNull(group.getGroupId());
-              group.setGroupId(42L);
-              return group;
-            });
+  @Nested
+  class SuccessfulCreation {
 
-    StudyGroup group = service.createStudyGroup(request);
+    /** G-U08: Supported meeting modes and server-managed defaults. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ONLINE", "IN_PERSON", "HYBRID"})
+    void createsGroupWithServerDefaultsAndReturnsRepositoryResult(String mode) {
+      request.setMeetingMode(" " + mode + " ");
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+      when(repository.save(any(StudyGroup.class)))
+          .thenAnswer(
+              invocation -> {
+                StudyGroup group = invocation.getArgument(0);
+                assertNull(group.getGroupId());
+                group.setGroupId(42L);
+                return group;
+              });
 
-    assertEquals(42L, group.getGroupId());
-    assertEquals("Study Buddies", group.getName());
-    assertEquals("COMS W4156", group.getCourse());
-    assertEquals("Columbia", group.getSchool());
-    assertEquals(4, group.getMaxMembers());
-    assertEquals(List.of("abc123"), group.getMemberIds());
-    assertEquals(1, group.getNumMembers());
-    assertTrue(group.isRecruiting());
-    assertEquals(mode, group.getMeetingMode());
-    assertEquals(List.of("DISCUSSION", "PRACTICE"), group.getStudyStyles());
-    assertEquals(DayOfWeek.MONDAY, group.getSchedules().get(0).getDay());
-    assertEquals(LocalTime.of(14, 0), group.getSchedules().get(0).getStartTime());
-    assertEquals(LocalTime.of(16, 0), group.getSchedules().get(0).getEndTime());
-    verify(repository).save(group);
-  }
+      StudyGroup group = service.createStudyGroup(request);
 
-  @Test
-  void savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest() {
-    when(studentService.findStudentById(7L)).thenReturn(creator);
-    when(repository.save(any(StudyGroup.class))).thenAnswer(call -> call.getArgument(0));
-
-    StudyGroup group = service.createStudyGroup(request);
-    assertNotSame(request.getSchedules(), group.getSchedules());
-    assertNotSame(request.getSchedules().get(0), group.getSchedules().get(0));
-    assertNotSame(request.getStudyStyles(), group.getStudyStyles());
-    request.getSchedules().get(0).setStartTime(LocalTime.of(15, 0));
-    request.getSchedules().clear();
-    request.getStudyStyles().clear();
-
-    assertEquals(LocalTime.of(14, 0), group.getSchedules().get(0).getStartTime());
-    assertEquals(List.of("DISCUSSION", "PRACTICE"), group.getStudyStyles());
-  }
-
-  @Test
-  void repeatedRequestsSaveTwoFreshGroups() {
-    when(studentService.findStudentById(7L)).thenReturn(creator);
-    AtomicLong nextId = new AtomicLong();
-    when(repository.save(any(StudyGroup.class)))
-        .thenAnswer(
-            call -> {
-              StudyGroup group = call.getArgument(0);
-              assertNull(group.getGroupId());
-              group.setGroupId(nextId.incrementAndGet());
-              return group;
-            });
-
-    StudyGroup first = service.createStudyGroup(request);
-    StudyGroup second = service.createStudyGroup(request);
-
-    assertNotSame(first, second);
-    assertNotEquals(first.getGroupId(), second.getGroupId());
-    assertEquals(1, first.getNumMembers());
-    assertEquals(1, second.getNumMembers());
-    verify(repository, times(2)).save(any(StudyGroup.class));
-  }
-
-  @Test
-  void rejectsNullRequestWithoutLookingUpStudentOrSaving() {
-    assertThrows(IllegalArgumentException.class, () -> service.createStudyGroup(null));
-    verifyNoInteractions(studentService, repository);
-  }
-
-  @ParameterizedTest
-  @NullSource
-  @ValueSource(longs = {0, -1})
-  void rejectsMissingOrNonpositiveCreatorId(Long id) {
-    request.setCreatorStudentId(id);
-    assertThrows(IllegalArgumentException.class, () -> service.createStudyGroup(request));
-    verifyNoInteractions(studentService, repository);
-  }
-
-  @Test
-  void rejectsUnknownCreatorWithoutSaving() {
-    assertThrows(NoSuchElementException.class, () -> service.createStudyGroup(request));
-    verifyNoInteractions(repository);
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"school", "studentId"})
-  void rejectsCreatorWithoutRequiredProfileInformation(String field) {
-    if (field.equals("school")) {
-      creator.setSchool(" ");
-    } else {
-      creator.setStudentId(null);
+      assertEquals(42L, group.getGroupId());
+      assertEquals("Study Buddies", group.getName());
+      assertEquals("COMS W4156", group.getCourse());
+      assertEquals("Columbia", group.getSchool());
+      assertEquals(4, group.getMaxMembers());
+      assertEquals(List.of("abc123"), group.getMemberIds());
+      assertEquals(1, group.getNumMembers());
+      assertTrue(group.isRecruiting());
+      assertEquals(mode, group.getMeetingMode());
+      assertEquals(List.of("DISCUSSION", "PRACTICE"), group.getStudyStyles());
+      assertEquals(DayOfWeek.MONDAY, group.getSchedules().get(0).getDay());
+      assertEquals(LocalTime.of(14, 0), group.getSchedules().get(0).getStartTime());
+      assertEquals(LocalTime.of(16, 0), group.getSchedules().get(0).getEndTime());
+      verify(repository).save(group);
     }
-    when(studentService.findStudentById(7L)).thenReturn(creator);
 
-    assertThrows(IllegalArgumentException.class, () -> service.createStudyGroup(request));
-    verifyNoInteractions(repository);
+    /** G-U15: Saved data is independent of mutable request fields. */
+    @Test
+    void savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest() {
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+      when(repository.save(any(StudyGroup.class))).thenAnswer(call -> call.getArgument(0));
+
+      StudyGroup group = service.createStudyGroup(request);
+      assertNotSame(request.getSchedules(), group.getSchedules());
+      assertNotSame(request.getSchedules().get(0), group.getSchedules().get(0));
+      assertNotSame(request.getStudyStyles(), group.getStudyStyles());
+      request.getSchedules().get(0).setStartTime(LocalTime.of(15, 0));
+      request.getSchedules().clear();
+      request.getStudyStyles().clear();
+
+      assertEquals(LocalTime.of(14, 0), group.getSchedules().get(0).getStartTime());
+      assertEquals(List.of("DISCUSSION", "PRACTICE"), group.getStudyStyles());
+    }
+
+    /** G-U16: Repeated requests create distinct groups. */
+    @Test
+    void repeatedRequestsSaveTwoFreshGroups() {
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+      AtomicLong nextId = new AtomicLong();
+      when(repository.save(any(StudyGroup.class)))
+          .thenAnswer(
+              call -> {
+                StudyGroup group = call.getArgument(0);
+                assertNull(group.getGroupId());
+                group.setGroupId(nextId.incrementAndGet());
+                return group;
+              });
+
+      StudyGroup first = service.createStudyGroup(request);
+      StudyGroup second = service.createStudyGroup(request);
+
+      assertNotSame(first, second);
+      assertNotEquals(first.getGroupId(), second.getGroupId());
+      assertEquals(1, first.getNumMembers());
+      assertEquals(1, second.getNumMembers());
+      verify(repository, times(2)).save(any(StudyGroup.class));
+    }
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("invalidRequests")
-  void rejectsInvalidGroupWithoutSaving(
-      String description, Consumer<CreateStudyGroupRequest> invalidate) {
-    invalidate.accept(request);
-    when(studentService.findStudentById(7L)).thenReturn(creator);
+  @Nested
+  class CreatorValidation {
 
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class, () -> service.createStudyGroup(request), description);
+    /** G-U01: Missing request. */
+    @Test
+    void rejectsNullRequestWithoutLookingUpStudentOrSaving() {
+      assertThrows(IllegalArgumentException.class, () -> service.createStudyGroup(null));
+      verifyNoInteractions(studentService, repository);
+    }
 
-    assertTrue(error.getMessage().length() > 0);
-    verify(repository, never()).save(any(StudyGroup.class));
+    /** G-U02: Missing or nonpositive creator ID. */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, -1})
+    void rejectsMissingOrNonpositiveCreatorId(Long id) {
+      request.setCreatorStudentId(id);
+      assertThrows(IllegalArgumentException.class, () -> service.createStudyGroup(request));
+      verifyNoInteractions(studentService, repository);
+    }
+
+    /** G-U03: Unknown creator. */
+    @Test
+    void rejectsUnknownCreatorWithoutSaving() {
+      assertThrows(NoSuchElementException.class, () -> service.createStudyGroup(request));
+      verifyNoInteractions(repository);
+    }
+
+    /** G-U04: Incomplete creator profile. */
+    @ParameterizedTest
+    @ValueSource(strings = {"school", "studentId"})
+    void rejectsCreatorWithoutRequiredProfileInformation(String field) {
+      if (field.equals("school")) {
+        creator.setSchool(" ");
+      } else {
+        creator.setStudentId(null);
+      }
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+
+      assertThrows(IllegalArgumentException.class, () -> service.createStudyGroup(request));
+      verifyNoInteractions(repository);
+    }
   }
 
-  @Test
-  void acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays() {
-    request.setMaxMembers(2);
-    request.setStudyStyles(List.of("DISCUSSION"));
-    request.setSchedules(
-        List.of(
-            slot(DayOfWeek.MONDAY, 14, 16),
-            slot(DayOfWeek.MONDAY, 16, 17),
-            slot(DayOfWeek.TUESDAY, 14, 16)));
-    when(studentService.findStudentById(7L)).thenReturn(creator);
-    when(repository.save(any(StudyGroup.class))).thenAnswer(call -> call.getArgument(0));
+  @Nested
+  class GroupValidation {
 
-    StudyGroup group = service.createStudyGroup(request);
+    /** G-U05, G-U06, G-U09–G-U12, G-U14: Invalid group fields prevent saving. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("com.studymate.service.StudyGroupCreationTests#invalidRequests")
+    void rejectsInvalidGroupWithoutSaving(
+        String description, Consumer<CreateStudyGroupRequest> invalidate) {
+      invalidate.accept(request);
+      when(studentService.findStudentById(7L)).thenReturn(creator);
 
-    assertEquals(2, group.getMaxMembers());
-    assertEquals(3, group.getSchedules().size());
+      IllegalArgumentException error =
+          assertThrows(
+              IllegalArgumentException.class, () -> service.createStudyGroup(request), description);
+
+      assertTrue(error.getMessage().length() > 0);
+      verify(repository, never()).save(any(StudyGroup.class));
+    }
+
+    /** G-U07, G-U13: Minimum capacity and compatible schedules. */
+    @Test
+    void acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays() {
+      request.setMaxMembers(2);
+      request.setStudyStyles(List.of("DISCUSSION"));
+      request.setSchedules(
+          List.of(
+              slot(DayOfWeek.MONDAY, 14, 16),
+              slot(DayOfWeek.MONDAY, 16, 17),
+              slot(DayOfWeek.TUESDAY, 14, 16)));
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+      when(repository.save(any(StudyGroup.class))).thenAnswer(call -> call.getArgument(0));
+
+      StudyGroup group = service.createStudyGroup(request);
+
+      assertEquals(2, group.getMaxMembers());
+      assertEquals(3, group.getSchedules().size());
+    }
+
+    /** G-U18: Capacity one above the minimum. AI-assisted with OpenAI Codex. */
+    @Test
+    void acceptsCapacityOneAboveMinimum() {
+      request.setMaxMembers(3);
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+      when(repository.save(any(StudyGroup.class))).thenAnswer(call -> call.getArgument(0));
+
+      StudyGroup group = service.createStudyGroup(request);
+
+      assertEquals(3, group.getMaxMembers());
+      verify(repository).save(group);
+    }
   }
 
-  @Test
-  void propagatesDatabaseFailureInsteadOfReportingSuccess() {
-    when(studentService.findStudentById(7L)).thenReturn(creator);
-    when(repository.save(any(StudyGroup.class)))
-        .thenThrow(new IllegalStateException("Save failed"));
+  @Nested
+  class PersistenceFailure {
 
-    assertThrows(IllegalStateException.class, () -> service.createStudyGroup(request));
+    /** G-U17: Propagate a failed save. */
+    @Test
+    void propagatesDatabaseFailureInsteadOfReportingSuccess() {
+      when(studentService.findStudentById(7L)).thenReturn(creator);
+      when(repository.save(any(StudyGroup.class)))
+          .thenThrow(new IllegalStateException("Save failed"));
+
+      assertThrows(IllegalStateException.class, () -> service.createStudyGroup(request));
+    }
   }
 
   /** Supplies invalid inputs to exercise validation through the public creation operation. */

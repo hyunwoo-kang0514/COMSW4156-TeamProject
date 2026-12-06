@@ -83,6 +83,7 @@ class LiveStudyMateApiTests {
     assertEquals("StudyMate API is running", response.body());
   }
 
+  // G-A01 (live HTTP).
   @Test
   void creationCommitsGroupMembershipSchedulesAndStyles() throws Exception {
     HttpResponse<String> response = create(validGroup());
@@ -289,6 +290,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, preferences.count());
   }
 
+  // G-A10 (live HTTP).
   @Test
   void createdGroupIsReturnedByMatchingEndpoint() throws Exception {
     seedPreference();

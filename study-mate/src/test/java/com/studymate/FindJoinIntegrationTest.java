@@ -1,6 +1,7 @@
 package com.studymate;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -123,11 +124,16 @@ public class FindJoinIntegrationTest {
   @Nested
   class Find {
 
-    /** F1 (real classes): a group created over HTTP is returned by the real matcher. */
+    /**
+     * F1 / G-A11: a second student reads the creator's persisted group through the real
+     * controller, group and matching services, and H2-backed repositories.
+     * Distinct-client check added with OpenAI Codex.
+     */
     @Test
     void findReturnsGroupCreatedThroughApi() throws Exception {
       TestStudent owner = register();
       TestStudent seeker = register();
+      assertNotEquals(owner.apiKey(), seeker.apiKey(), "Each client needs its own API key");
       // Unique course so groups created by other tests never show up here
       String courseName = "IT-FIND-1";
       // create group -> owner
