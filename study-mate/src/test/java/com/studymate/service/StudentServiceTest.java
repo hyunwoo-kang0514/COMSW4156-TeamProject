@@ -50,7 +50,9 @@ public class StudentServiceTest {
     student.setYear(1);
   }
 
-  // AI-modified (OpenAI Codex): registration partitions and repository interactions.
+  // AI-assisted (OpenAI Codex), reviewed by Kevin Chuang: original registration tests.
+  // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: expanded partitions and interactions.
+  // Partitions: RS-06, RS-08, RS-13.
   @ParameterizedTest
   @ValueSource(ints = {1, 2, Integer.MAX_VALUE})
   void registerStudentSuccess(int year) {
@@ -69,6 +71,7 @@ public class StudentServiceTest {
     verify(studentRepository).save(student);
   }
 
+  // Partitions: RS-02, RS-04.
   @ParameterizedTest(name = "{0} with {1}")
   @MethodSource("invalidTextFields")
   void registerStudentWithInvalidTextField(String field, String value) {
@@ -96,6 +99,7 @@ public class StudentServiceTest {
     }
   }
 
+  // Partitions: RS-09.
   @ParameterizedTest
   @ValueSource(ints = {Integer.MIN_VALUE, -1, 0})
   void registerStudentWithNonPositiveYear(int year) {
@@ -104,6 +108,7 @@ public class StudentServiceTest {
     assertInvalidStudent(student);
   }
 
+  // Partitions: RS-11.
   @Test
   void registerStudentWithNullStudent() {
     assertInvalidStudent(null);
@@ -118,6 +123,7 @@ public class StudentServiceTest {
     verifyNoInteractions(studentRepository);
   }
 
+  // Partitions: RS-06.
   @Test
   void registerStudentWithDuplicateId() {
     when(studentRepository.existsByStudentId("hc3689")).thenReturn(true);
@@ -131,6 +137,7 @@ public class StudentServiceTest {
     verify(studentRepository, never()).save(any(Student.class));
   }
 
+  // Partitions: RS-13.
   @Test
   void registerStudentRetriesWhenGeneratedKeyAlreadyExists() {
     when(studentRepository.existsByApiKey(any())).thenReturn(true, false);
@@ -146,6 +153,7 @@ public class StudentServiceTest {
     verify(studentRepository).save(student);
   }
 
+  // Partitions: RS-13.
   @Test
   void findStudentByIdReturnsStoredStudent() {
     when(studentRepository.findById(1L)).thenReturn(Optional.of(student));
@@ -153,6 +161,7 @@ public class StudentServiceTest {
     assertEquals(student, studentService.findStudentById(1L));
   }
 
+  // Partitions: RS-13.
   @Test
   void findStudentByIdReturnsNullForUnknownId() {
     when(studentRepository.findById(1L)).thenReturn(Optional.empty());

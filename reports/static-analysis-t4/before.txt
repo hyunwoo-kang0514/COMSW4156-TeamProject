@@ -1,0 +1,118 @@
+StudyMate T4 pre-fix static analysis — December 6, 2026 (America/New_York)
+
+Analyzed revision: 3dd72eac254dc01f32880107d64d3b615f47eefb (kevin/register-student).
+Main at review: afbcc1840361e676124f90bc1aa7428e75ddba6b.
+The branch contains main. The extra commit has only attribution comments and README changes.
+Scope: all 21 Java production sources, including controllers, DTOs, services, persistence
+mappings, repository contracts, and shared invariants. No application or test execution
+was used for discovery. The .idea edit is outside this scope. XML copies normalize local paths.
+This directory contains pre-fix evidence only.
+
+Tools and configuration
+- PMD 7.17.0, Maven PMD plugin 3.28.0. Command: ./mvnw -B compile pmd:check.
+  The effective default Java ruleset is included as pmd-default-ruleset.xml (42 rules).
+  Zero violations. The default analyzes production source; tests are outside this analysis.
+  No project-level rule disables, exclude filters, or source suppressions were found.
+  Rules outside the bundled selection are out of scope by default, not local suppressions.
+- Supplemental PMD: same version, Java Error Prone and Multithreading categories, no
+  filters, configured in a temporary copy of the POM using the following rulesets:
+    /category/java/errorprone.xml
+    /category/java/multithreading.xml
+  Run: ./mvnw -B -f <temporary-pom> compile pmd:pmd
+  Five reports: one
+  AvoidDuplicateLiterals and three AvoidLiteralsInIfCondition style findings; one
+  UseConcurrentHashMap advisory on a method-local map with no shared access.
+  No genuine bug met the review criteria. No project configuration was changed.
+- SpotBugs 4.9.8, Maven plugin 4.9.8.1, default detectors, requested Max effort and
+  Low threshold without filters. Command after compiling:
+  ./mvnw -B com.github.spotbugs:spotbugs-maven-plugin:4.9.8.1:spotbugs \
+    -Dspotbugs.effort=Max -Dspotbugs.threshold=Low
+  XML records 21 classes, zero findings, zero analysis errors, zero missing classes.
+- AI-assisted static review: OpenAI Codex, Codex Desktop. Review prompt distilled
+  from the assignment request: "Inspect the entire StudyMate service without executing
+  it. Trace null handling, incorrect conditions, concurrency, resources, exceptions
+  and inconsistent state, and report genuine bugs with location, cause, consequence,
+  owner, and minimal fix. Exclude style and preserve pre-fix evidence."
+  Criteria: follow request binding through service/repository calls, check domain
+  invariants and database boundaries, and compare read/modify/write boundaries with
+  possible concurrent execution. Findings below come from this source review.
+
+SA-01 — Missing join IDs reach repository lookup (Hyunwoo Kang, Join Study Group).
+Criterion: nullable inputs must be rejected before a non-null repository contract.
+Source: ApiController.java:258–272; JoinGroupRequest.java:14–15;
+StudentService.java:32–33; StudyGroupService.java:177–178.
+Boxed request IDs can be null. The controller calls both find methods before checking
+anything, and findById rejects null with IllegalArgumentException. The later missing
+entity check cannot handle it and the controller has no mapping for that exception.
+Consequence: invalid join input can produce a server error instead of a controlled 400.
+Proposed fix: guard both IDs before either lookup, keeping existing authentication and
+join semantics. Add separate missing/null ID regression cases. Recommended first fix.
+
+SA-02 — Membership updates can overwrite each other (Hyunwoo Kang, Join;
+Ziyue Fang, Leave).
+Criterion: capacity check, membership mutation, and save must be atomic for one group.
+Source: ApiController.java:266–285 and 315–332; StudyGroupService.java:206–222,
+238–249; StudyGroup.java (no optimistic version); StudyGroupRepository.java (no
+locking lookup).
+Join decides membership and capacity using a snapshot loaded before saving. Two joins
+can both see the same available slot and return success based on different snapshots.
+Neither mutation checks an entity version. Leave's transaction begins after its
+controller lookup, so it does not serialize the shared read/decision either.
+Consequence: a successful membership update can be lost under concurrent writes.
+Proposed fix: load and lock the group inside one service transaction for both
+operations, then perform membership and capacity checks and save the new state.
+Add synchronized PostgreSQL regression checks for overlapping writes.
+
+SA-03 — Malformed preference time slots reach matching (Ugorji Benjamin Barrah,
+preferences; Hyunwoo Kang, matching).
+Criterion: persisted time slots must satisfy the downstream consumer's dereference
+preconditions.
+Source: PreferenceService.java:43–50 and 73–79; TimeSlot.java; MatchingService.java:
+89–105. Preference create and update copy request slots without checking their
+day/start/end fields. Matching dereferences start/end times after matching the day.
+Consequence: a stored slot with a matching day and a null time can make matching
+return a server error when a candidate group has a slot on that day.
+Proposed fix: share time-slot validation on preference create and update, return
+400 for invalid inputs, and handle invalid legacy slots defensively in matching.
+
+SA-04 — Over-capacity groups can still appear in matches (Hyunwoo Kang, Find).
+Criterion: exclusion must apply to full and over-capacity groups.
+Source: MatchingService.java:54–60; StudyGroupRepository.java:14–22.
+Candidate lookup selects recruiting groups. The match filter skips a group only
+when memberIds.size() equals maxMembers. A group with a larger stored membership
+passes the guard.
+Consequence: the API can recommend a group with no space if existing data is over
+capacity. This finding is conditional on that state being present.
+Proposed fix: use greater-than-or-equal for the exclusion, and test below, at,
+and above capacity.
+
+SA-05 — Group-create text validation does not cover storage limits (Hyunwoo Kim,
+Create Study Group).
+Criterion: validate request values against existing persistence constraints.
+Source: StudyGroupService.java:64–75 and 124–154; StudyGroup.java:24–32.
+Group name, course, and study-style entries are accepted after only blank checks
+and trimming. They are persisted in default-length character columns.
+Consequence: a value above the database column limit can surface as a 500.
+Proposed fix: check actual generated PostgreSQL column sizes, validate code-point
+lengths against them, and map invalid input through the existing 400 path.
+
+Separate known authorization limitation: README documents that most endpoints
+validate key existence without checking its association with the requested
+student. Review endpoint ownership with the relevant owners before changing the
+contract; preserve same-student client calls and add authorization checks where
+required. This item is already documented and is not counted as a new finding.
+
+All findings are pre-fix source findings. No source changes were made. The
+RegisterStudent race and overflow fixes already in main were found through
+PostgreSQL integration testing and are not counted here. After owners approve
+fixes, retain this report, use the same criteria on the changed revision,
+and record per-finding disposition and linked regression evidence. A zero-
+violation PMD result does not by itself verify these fixes.
+
+
+Repository check — December 6, 2026 (America/New_York)
+Latest fetched main remains afbcc1840361e676124f90bc1aa7428e75ddba6b.
+PR #35 is open and contains registration attribution. The public PR list
+shows no other open PR addressing SA-01 through SA-05. No fix for these
+findings is visible on main or in an open teammate PR at this snapshot.
+This does not establish the status of private or unpushed work.
