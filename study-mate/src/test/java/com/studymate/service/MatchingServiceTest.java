@@ -12,7 +12,6 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -26,15 +25,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 /** Unit tests for scoring and ranking in {@link MatchingService}. */
 @ExtendWith(MockitoExtension.class)
 public class MatchingServiceTest {
-
-  /** Helper: builds a weekly time slot. */
-  private TimeSlot slot(DayOfWeek day, int startHour, int startMin, int endHour, int endMin) {
-    TimeSlot slot = new TimeSlot();
-    slot.setDay(day);
-    slot.setStartTime(LocalTime.of(startHour, startMin));
-    slot.setEndTime(LocalTime.of(endHour, endMin));
-    return slot;
-  }
 
   @Mock private StudyGroupService studyGroupService;
 
@@ -106,21 +96,21 @@ public class MatchingServiceTest {
     studyGroup.setMeetingMode("in-person");
     studyGroup.setRecruiting(true);
 
-    // study group 1
+    // study group 3
     studyGroup3 = new StudyGroup();
-    studyGroup3.setGroupId(1L);
+    studyGroup3.setGroupId(3L);
     studyGroup3.setName("I love ASE");
     studyGroup3.setSchool("Columbia");
     studyGroup3.setCourse("COMS4156");
-    studyGroup3.setMemberIds(membersIds);
+    studyGroup3.setMemberIds(new ArrayList<>(membersIds));
     studyGroup3.setMaxMembers(10);
     studyGroup3.setNumMembers(5);
-    studyGroup.setSchedules(timeslots);
+    studyGroup3.setSchedules(timeslots);
     List<String> styles3 = new ArrayList<>();
     styles3.add("focused");
-    studyGroup.setStudyStyles(styles3);
-    studyGroup.setMeetingMode("in-person");
-    studyGroup.setRecruiting(true);
+    studyGroup3.setStudyStyles(styles3);
+    studyGroup3.setMeetingMode("in-person");
+    studyGroup3.setRecruiting(true);
 
     // study group 2
     studyGroup2 = new StudyGroup();
@@ -153,37 +143,55 @@ public class MatchingServiceTest {
     studyGroup2.setRecruiting(true);
   }
 
+  /** Helper: builds a weekly time slot. */
+  private TimeSlot slot(DayOfWeek day, int startHour, int startMin, int endHour, int endMin) {
+    TimeSlot slot = new TimeSlot();
+    slot.setDay(day);
+    slot.setStartTime(LocalTime.of(startHour, startMin));
+    slot.setEndTime(LocalTime.of(endHour, endMin));
+    return slot;
+  }
+
+  /** M2: two open candidates are both returned. */
   @Test
   void findCompatibleStudyGroups() {
     // Arrange
-    List<StudyGroup> candidates = new ArrayList<>();
-    candidates.add(studyGroup);
-    candidates.add(studyGroup3);
+    Preference preference = new Preference();
+    preference.setCourse("COMS4156");
+    preference.setMeetingMode("in-person");
+    preference.setPreferredGroupSize(4);
+    preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+    preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+    student.setPreference(preference);
+
+    List<StudyGroup> candidates = new ArrayList<>(List.of(studyGroup, studyGroup3));
     when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
-        .thenReturn(candidates);
+            .thenReturn(candidates);
 
     // Act
-    List<StudyGroup> result =
-        studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person");
+    List<StudyGroup> result = matchingService.findCompatibleStudyGroups(student);
 
     // Assert
-    assertThat(result.size()).isEqualTo(2);
+    assertThat(result).containsExactlyInAnyOrder(studyGroup, studyGroup3);
   }
 
+  /** M1: no candidate matches the basic criteria -> empty list. */
   @Test
   void findCompatibleStudyGroupsWithDoesNotMatchBasicCriteria() {
     // Arrange
-    List<StudyGroup> candidates = new ArrayList<>();
-    candidates.add(studyGroup);
-    candidates.add(studyGroup3);
+    Preference preference = new Preference();
+    preference.setCourse("COMS4156");
+    preference.setMeetingMode("in-person");
+    student.setPreference(preference);
+
     when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
-        .thenReturn(null);
+            .thenReturn(new ArrayList<>());
+
     // Act
-    List<StudyGroup> result =
-        studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person");
+    List<StudyGroup> result = matchingService.findCompatibleStudyGroups(student);
 
     // Assert
-    assertThat(result).isNull();
+    assertThat(result).isEmpty();
   }
 
   @Test
@@ -316,4 +324,244 @@ public class MatchingServiceTest {
     candidates.add(group2);
     candidates.add(group3);
     candidates.add(group4);
-    candidates.add(group5
+    candidates.add(group5);
+
+    when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+            .thenReturn(candidates);
+
+    // Act
+    List<StudyGroup> result = matchingService.findCompatibleStudyGroups(student);
+
+    // Assert
+    assertThat(result.size()).isEqualTo(3);
+
+    assertThat(result.get(0).getName()).isEqualTo("ASE Warriors");
+
+    assertThat(result.get(1).getName()).isEqualTo("Mockito Masters");
+
+    assertThat(result.get(2).getName()).isEqualTo("Spring Boot Squad");
+  }
+
+  /**
+   * Equivalent partition testing for getScores()
+   */
+  @Nested
+  class getScoresEquivalentPartition {
+
+    /** Equivalent Partitioning:
+     *
+     *  c1. False                     c2. True                     c3. True
+     *
+     *  currMember < maxMember       currMember == maxMember       currMember > maxMember
+     *
+     *  Boundary Analysis (test cases will use):
+     *
+     *  just below 1                 matches                       just above 1
+     *  0 < 1                        1 == 1                        2 >= 1
+     *
+     **/
+    @Nested
+    class isAlreadyFulled {
+      @ParameterizedTest
+      @CsvSource({
+              "0, 1, false",
+              "1, 1, true",
+              "2, 1, true"
+      })
+      void boundaries(int currMembers, int maxMembers, boolean expected) {
+        assertThat(matchingService.isAlreadyFulled(currMembers, maxMembers)).isEqualTo(expected);
+      }
+    }
+
+    /** Equivalent Partitioning (student's preferred size = 4):
+     *
+     *  c1. 0            c2. 20           c3. 25           c4. 20           c5. 0
+     *
+     *  max <= pref-2    max == pref-1    max == pref      max == pref+1    max >= pref+2
+     *
+     *  Boundary Analysis (test cases will use):
+     *
+     *  2                3                4                5                6
+     *
+     **/
+    @Nested
+    class getSizeScore {
+      @ParameterizedTest
+      @CsvSource({
+              "4, 2, 0",
+              "4, 3, 20",
+              "4, 4, 25",
+              "4, 5, 20",
+              "4, 6, 0"
+      })
+      void boundaries(int prefSize, int groupMaxMember, int expected) {
+        assertThat(matchingService.getSizeScore(prefSize, groupMaxMember)).isEqualTo(expected);
+      }
+    }
+
+    /** Equivalent Partitioning (student's preferred styles = [collaborative, focused]):
+     *
+     *  c1. 25                        c2. 20                        c3. 0
+     *
+     *  all styles shared             at least one shared           none shared
+     *
+     *  Test cases will use:
+     *
+     *  [collaborative, focused,      [focused]                     [independent]
+     *   independent]
+     *
+     **/
+    @Nested
+    class getStyleScore {
+      private final List<String> prefStyles = List.of("collaborative", "focused");
+
+      @Test
+      void allShared() {
+        List<String> groupStyles = List.of("collaborative", "focused", "independent");
+        assertThat(matchingService.getStyleScore(prefStyles, groupStyles)).isEqualTo(25);
+      }
+
+      @Test
+      void someShared() {
+        List<String> groupStyles = List.of("focused");
+        assertThat(matchingService.getStyleScore(prefStyles, groupStyles)).isEqualTo(20);
+      }
+
+      @Test
+      void noneShared() {
+        List<String> groupStyles = List.of("independent");
+        assertThat(matchingService.getStyleScore(prefStyles, groupStyles)).isEqualTo(0);
+      }
+    }
+
+    /** Equivalent Partitioning (student slot = Monday 14:00-16:00):
+     *
+     *  c1. 0              c2. 0               c3. partial        c4. contained      c5. summed
+     *
+     *  different day      same day, touching  partly overlaps    one inside other   several slots
+     *
+     *  Test cases will use:
+     *
+     *  Tue 14:00-16:00    Mon 16:00-18:00     Mon 15:00-17:00    Mon 14:30-15:30    Mon + Thu
+     *  -> 0               -> 0                -> 60              -> 60              -> 120
+     *
+     **/
+    @Nested
+    class getOverlapMinutes {
+
+      @Test
+      void differentDay() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        List<TimeSlot> group = List.of(slot(DayOfWeek.TUESDAY, 14, 0, 16, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(0);
+      }
+
+      @Test
+      void sameDayTouching() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        List<TimeSlot> group = List.of(slot(DayOfWeek.MONDAY, 16, 0, 18, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(0);
+      }
+
+      @Test
+      void partialOverlap() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        List<TimeSlot> group = List.of(slot(DayOfWeek.MONDAY, 15, 0, 17, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(60);
+      }
+
+      @Test
+      void containedOverlap() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        List<TimeSlot> group = List.of(slot(DayOfWeek.MONDAY, 14, 30, 15, 30));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(60);
+      }
+
+      @Test
+      void severalSlotsSummed() {
+        List<TimeSlot> pref =
+                List.of(
+                        slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
+        List<TimeSlot> group =
+                List.of(
+                        slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(120);
+      }
+    }
+
+    /** Equivalent Partitioning:
+     *
+     *  c1. 0              c2. 15               c3. 25                c4. 30
+     *
+     *  no overlap         0 < minutes < 60     60 <= minutes < 120   minutes >= 120
+     *
+     *  Boundary Analysis (test cases will use):
+     *
+     *  0                  1, 59                60, 61, 119           120, 121
+     *
+     **/
+    @Nested
+    class getTimeScore {
+      @ParameterizedTest
+      @CsvSource({
+              "0, 0",
+              "1, 15",
+              "59, 15",
+              "60, 25",
+              "61, 25",
+              "119, 25",
+              "120, 30",
+              "121, 30"
+      })
+      void boundaries(long overlapMinutes, int expected) {
+        assertThat(matchingService.getTimeScore(overlapMinutes)).isEqualTo(expected);
+      }
+    }
+
+    /** Equivalent Partitioning:
+     *
+     *  c1. excluded                          c2. included with total score
+     *
+     *  group is already full                 group has open seats
+     *
+     *  Test cases will use:
+     *
+     *  max 2, members 2                      max 4, members 1, same styles, same 2-hour slot
+     *  -> not in the map                     -> 25 + 25 + 30 = 80
+     *
+     **/
+    @Nested
+    class getScores {
+
+      @Test
+      void fullGroupExcludedAndOpenGroupScored() {
+        Preference preference = new Preference();
+        preference.setPreferredGroupSize(4);
+        preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+        preference.setAvailableTimes(
+                new ArrayList<>(List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0))));
+        student.setPreference(preference);
+
+        StudyGroup openGroup = new StudyGroup();
+        openGroup.setGroupId(10L);
+        openGroup.setMemberIds(new ArrayList<>(List.of("someone")));
+        openGroup.setMaxMembers(4);
+        openGroup.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+        openGroup.setSchedules(new ArrayList<>(List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0))));
+
+        StudyGroup fullGroup = new StudyGroup();
+        fullGroup.setGroupId(11L);
+        fullGroup.setMemberIds(new ArrayList<>(List.of("a", "b")));
+        fullGroup.setMaxMembers(2);
+        fullGroup.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+        fullGroup.setSchedules(new ArrayList<>(List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0))));
+
+        Map<StudyGroup, Integer> scores =
+                matchingService.getScores(student, List.of(openGroup, fullGroup));
+
+        assertThat(scores).containsOnlyKeys(openGroup);
+        assertThat(scores.get(openGroup)).isEqualTo(80);
+      }
+    }
+  }
+}
