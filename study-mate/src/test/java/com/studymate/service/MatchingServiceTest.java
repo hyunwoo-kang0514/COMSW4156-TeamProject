@@ -12,6 +12,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -319,4 +320,161 @@ public class MatchingServiceTest {
 
     assertThat(result.get(2).getName()).isEqualTo("Spring Boot Squad");
   }
+
+  /**
+   * Equivalent partition testing for findCompatibleStudyGroups()
+   */
+  @Nested
+  class findCompatibleStudyGroupsMatchesNum{
+
+    /** Equivalent Partitioning:
+     *
+     *  c1. INVALID             c2.VALID           c3.VALID                                    c4.INVALID
+     *
+     *  Match result < 0       Match result = 0    Match result >= 1 && Match result <= 3      Match result > 3
+     *
+     *  Boundary Analysis (test cases will use):
+     *
+     *  Match result != -1    Match result == 0    Match result == 1  and Match result == 3    Match result != 4
+     *
+     */
+
+    @Test
+    void findCompatibleStudyGroupsWithZeroMatch() {
+      // Arrange
+      // c2: no candidates -> empty result
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(new ArrayList<>());
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+      // Assert (Covers c1 and c2)
+      assertThat(res.size()).isNotEqualTo(-1);
+      assertThat(res.size()).isEqualTo(0);
+    }
+
+    @Test
+    void findCompatibleStudyGroupsWithOneMatch() {
+      // Arrange
+      // c3 lower boundary: exactly 1 candidate -> 1 match
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      List<StudyGroup> candidates = new ArrayList<>();
+      candidates.add(studyGroup);                      // 2/4 members, not full
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(candidates);
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+
+      // Assert (Covers half of c3)
+      assertThat(res.size()).isEqualTo(1);
+    }
+
+    @Test
+    void findCompatibleStudyGroupsWithThreeMatches() {
+      // Arrange
+      // c3 upper boundary: exactly 3 candidates -> 3 matches (= MAX_MATCH_RESULT)
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      // setUp() never sets studyGroup3's schedules and styles; scoring would throw a
+      // NullPointerException on them, so set them here
+      studyGroup3.setSchedules(new ArrayList<>(List.of(timeSlot)));
+      studyGroup3.setStudyStyles(new ArrayList<>(List.of("focused")));
+
+      List<StudyGroup> candidates = new ArrayList<>();
+      candidates.add(studyGroup);                      // 2/4 members
+      candidates.add(studyGroup2);                     // 1/3 members
+      candidates.add(studyGroup3);                     // 2/10 members (memberIds list)
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(candidates);
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+      // Assert (covers rest half of c3)
+      assertThat(res.size()).isEqualTo(3);
+    }
+
+    @Test
+    void findCompatibleStudyGroupsWithMoreThanThreeMatches() {
+      // Arrange
+      // c3 upper boundary: exactly 3 candidates -> 3 matches (= MAX_MATCH_RESULT)
+      Preference preference = new Preference();
+      preference.setCourse("COMS4156");
+      preference.setMeetingMode("in-person");
+      preference.setPreferredGroupSize(4);
+      preference.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+      preference.setAvailableTimes(new ArrayList<>(List.of(timeSlot, timeSlot2)));
+      student.setPreference(preference);
+
+      StudyGroup studyGroup4 = new StudyGroup();
+      studyGroup4.setGroupId(4L);
+      studyGroup4.setName("Extra Group");
+      studyGroup4.setSchool("Columbia");
+      studyGroup4.setCourse("COMS4156");
+      studyGroup4.setMemberIds(new ArrayList<>(List.of("someone")));
+      studyGroup4.setMaxMembers(4);
+      studyGroup4.setNumMembers(1);
+      studyGroup4.setSchedules(new ArrayList<>(List.of(timeSlot2)));
+      studyGroup4.setStudyStyles(new ArrayList<>(List.of("collaborative")));
+      studyGroup4.setMeetingMode("in-person");
+      studyGroup4.setRecruiting(true);
+
+      // setUp() never sets studyGroup3's schedules and styles; scoring would throw a
+      // NullPointerException on them, so set them here
+      studyGroup3.setSchedules(new ArrayList<>(List.of(timeSlot)));
+      studyGroup3.setStudyStyles(new ArrayList<>(List.of("focused")));
+
+      List<StudyGroup> candidates = new ArrayList<>();
+      candidates.add(studyGroup);                      // 2/4 members
+      candidates.add(studyGroup2);                     // 1/3 members
+      candidates.add(studyGroup3);                     // 2/10 members (memberIds list)
+      candidates.add(studyGroup3);                     // 2/10 members (memberIds list)
+      candidates.add(studyGroup4);
+      when(studyGroupService.getCandidateGroups("Columbia", "COMS4156", "in-person"))
+              .thenReturn(candidates);
+
+      // Act
+      List<StudyGroup> res = matchingService.findCompatibleStudyGroups(student);
+
+      // Assert (covers c4)
+      assertThat(res.size()).isEqualTo(3);
+      assertThat(res.size()).isNotEqualTo(4);
+
+    }
+
+  }
+
+  /**
+   * Equivalent partition testing for getScores()
+   */
+  @Nested
+  class getScoresNum {
+
+  }
+
+
 }
