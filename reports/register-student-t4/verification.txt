@@ -1,0 +1,36 @@
+RegisterStudent T4 clean verification
+
+Command: ./mvnw -Ppostgres-api clean verify
+Local runtime: Java 21.0.6, Java 17 compilation target, PostgreSQL 17.2.
+Each run used a disposable PostgreSQL database, the existing isolated-schema
+test profile, and fresh JaCoCo execution data.
+
+Baseline after Phase 2 and before either production fix
+  Surefire: 243 passed
+  PostgreSQL Failsafe: 41 passed
+  RegisterStudent method branch coverage: 28/28 (100.00%)
+  StudentService class branch coverage: 28/28 (100.00%)
+  Service package branch coverage: 129/134 (96.27%)
+  Entire application branch coverage: 173/178 (97.19%)
+  Checkstyle violations: 0
+  PMD violations: 0
+
+Final verification after both fixes and API binding tests
+  Surefire: 255 passed
+  PostgreSQL Failsafe: 49 passed
+  RegisterStudent method branch coverage: 22/24 (91.67%)
+  StudentService class branch coverage: 28/30 (93.33%)
+  Service package branch coverage: 129/136 (94.85%)
+  Entire application branch coverage: 173/180 (96.11%)
+  Checkstyle violations: 0
+  PMD violations: 0
+
+PostgreSQL regressions passed: concurrent same-ID 201/409 with one row;
+an unrelated unique violation remained 500; 254/255/256 character inputs
+returned 201/201/400 independently for each field; the same upper boundary
+held for supplementary Unicode characters. Rejected inputs saved no row.
+The independent-client test passed on H2 and PostgreSQL.
+
+Both bugs were discovered by integration tests. See reproduction.txt.
+CI uses the existing Maven PostgreSQL profile. This is a local verification;
+GitHub Actions and the external PrepPal client were not run for these edits.

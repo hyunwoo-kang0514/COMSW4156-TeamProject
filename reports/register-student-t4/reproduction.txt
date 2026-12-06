@@ -1,0 +1,22 @@
+RegisterStudent pre-fix PostgreSQL reproduction
+PostgreSQL 17.2, isolated test schema
+
+The regression test holds a SHARE lock on student, sends two concurrent
+POST /api/students requests with the same studentId, and waits until pg_locks
+shows two ungranted RowExclusiveLock requests on that table. The duplicate-check
+SELECTs can run under SHARE; the two INSERTs must wait. Releasing the lock
+allows both inserts to finish.
+
+Observed before the fix:
+  Responses: expected [201, 409], actual [201, 500]
+  Persisted rows for that studentId: 1
+  PostgreSQL SQLSTATE: 23505
+  Violated constraint: student_student_id_key
+
+JDBC metadata reported VARCHAR(255) for student_id, name, email, school and
+major. For each field, the other input fields were valid.
+  254 ASCII characters: HTTP 201, 1 persisted row
+  255 ASCII characters: HTTP 201, 1 persisted row
+  256 ASCII characters: HTTP 500, 0 persisted rows, SQLSTATE 22001
+
+Both defects were reproduced by PostgreSQL integration tests.
