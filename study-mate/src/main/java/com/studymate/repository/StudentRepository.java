@@ -8,11 +8,30 @@ import org.springframework.data.repository.query.Param;
 /** JPA repository for {@link Student} records and API-key lookups. */
 public interface StudentRepository extends JpaRepository<Student, Long> {
 
+  /**
+   * Checks whether a registered student has this API key.
+   *
+   * @param apiKey the key to look up
+   * @return whether the key exists
+   */
   boolean existsByApiKey(String apiKey);
 
+  /**
+   * Checks whether the supplied student ID is already registered.
+   *
+   * @param studentId the client-supplied identifier
+   * @return whether the identifier exists
+   */
   boolean existsByStudentId(String studentId);
 
-  // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: identify the constrained column.
+  /**
+   * Checks whether the named constraint in the current schema enforces uniqueness on student ID.
+   *
+   * <p>AI-generated (OpenAI Codex), reviewed by Kevin Chuang.
+   *
+   * @param constraintName the constraint name reported by the database
+   * @return whether the constraint applies only to the student ID column
+   */
   @Query(
       value = """
           SELECT COUNT(*) = 1 AND COALESCE(MIN(k.column_name) = 'student_id', FALSE)

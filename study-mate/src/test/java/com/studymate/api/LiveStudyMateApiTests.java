@@ -392,6 +392,7 @@ class LiveStudyMateApiTests {
   }
 
   // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: concurrent registration and commits.
+  // Partitions: RS-07.
   @Test
   void independentClientsRegisterConcurrentlyAndCommitDistinctKeys() throws Exception {
     long before = students.count();

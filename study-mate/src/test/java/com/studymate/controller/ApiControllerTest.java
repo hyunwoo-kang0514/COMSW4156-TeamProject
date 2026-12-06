@@ -445,6 +445,7 @@ public class ApiControllerTest {
 
   // AI-assisted (OpenAI Codex), reviewed by Kevin Chuang: original registration tests.
   // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: request, response, and error mapping.
+  // Partitions: RS-14.
   @Test
   void registerStudentSuccessReturnsCreated() {
     // Arrange
@@ -489,6 +490,7 @@ public class ApiControllerTest {
     assertThat(submitted.getApiKey()).isNull();
   }
 
+  // Partitions: RS-14.
   @Test
   void registerStudentWithInvalidInformationReturnsBadRequest() {
     // Arrange
@@ -506,6 +508,7 @@ public class ApiControllerTest {
     assertThat(response.getBody()).isEqualTo("Invalid student information");
   }
 
+  // Partitions: RS-14.
   @Test
   void registerStudentWithDuplicateIdReturnsConflict() {
     // Arrange

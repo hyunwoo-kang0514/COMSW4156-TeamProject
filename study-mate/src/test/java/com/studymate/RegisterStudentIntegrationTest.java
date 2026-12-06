@@ -42,6 +42,7 @@ public class RegisterStudentIntegrationTest {
 
   @Autowired private StudentRepository studentRepository;
 
+  // Partitions: RS-01, RS-08, RS-12.
   @ParameterizedTest
   @ValueSource(ints = {1, 2, Integer.MAX_VALUE})
   void registerStudentSuccess(int year) throws Exception {
@@ -77,6 +78,7 @@ public class RegisterStudentIntegrationTest {
     assertEquals(apiKey, saved.getApiKey());
   }
 
+  // Partitions: RS-02.
   @ParameterizedTest(name = "{0} is {1}")
   @MethodSource("invalidTextFields")
   void registerStudentWithInvalidTextField(String field, String partition) throws Exception {
@@ -100,12 +102,14 @@ public class RegisterStudentIntegrationTest {
                     .map(partition -> Arguments.of(field, partition)));
   }
 
+  // Partitions: RS-09.
   @ParameterizedTest
   @ValueSource(ints = {-1, 0})
   void registerStudentWithNonPositiveYear(int year) throws Exception {
     assertValidationFailure(validRequest().put("year", year));
   }
 
+  // Partitions: RS-09.
   @Test
   void registerStudentWithMissingYear() throws Exception {
     ObjectNode request = validRequest();
@@ -114,12 +118,14 @@ public class RegisterStudentIntegrationTest {
     assertValidationFailure(request);
   }
 
+  // Partitions: RS-11.
   @ParameterizedTest
   @ValueSource(strings = {"", "null", "{", "[]"})
   void registerStudentWithUnreadableBody(String body) throws Exception {
     assertUnreadableBody(body);
   }
 
+  // Partitions: RS-10.
   @ParameterizedTest
   @ValueSource(strings = {"null", "2147483648", "-2147483649", "\"invalid\""})
   void registerStudentWithUnbindableYear(String yearJson) throws Exception {
@@ -129,6 +135,7 @@ public class RegisterStudentIntegrationTest {
     assertUnreadableBody(request.toString());
   }
 
+  // Partitions: RS-03.
   @ParameterizedTest
   @ValueSource(strings = {"studentId", "name", "email", "school", "major"})
   void registerStudentWithUnbindableTextField(String field) throws Exception {
@@ -138,6 +145,7 @@ public class RegisterStudentIntegrationTest {
     assertUnreadableBody(request.toString());
   }
 
+  // Partitions: RS-12.
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void registerStudentRejectsUnsupportedContentType(boolean sendHeader) throws Exception {
@@ -152,6 +160,7 @@ public class RegisterStudentIntegrationTest {
     assertEquals(before, studentRepository.count());
   }
 
+  // Partitions: RS-01.
   @Test
   void registerStudentAcceptsNonBlankTextWithoutFormattingRules() throws Exception {
     ObjectNode request =
@@ -171,6 +180,7 @@ public class RegisterStudentIntegrationTest {
         .andExpect(jsonPath("$.major").value(" M "));
   }
 
+  // Partitions: RS-06.
   @Test
   void registerStudentDuplicateId() throws Exception {
     ObjectNode request = validRequest();

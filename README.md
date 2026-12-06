@@ -463,25 +463,25 @@ Failsafe too. The recorded PostgreSQL run is in
 
 #### Equivalence partitions and boundaries
 
-The five text-field rows below apply independently to `studentId`, `name`, `email`, `school`, and `major`. Except in whole-body cases, tests vary one input while keeping the others valid.
+The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`, `email`, `school`, and `major`. Except in whole-body cases, tests vary one input while keeping the others valid.
 
-| Input / partition | Expected result | Test class and method |
-|---|---|---|
-| Text with valid content, including a single character, surrounding whitespace, and an email without a required format | `201`; supplied values are returned | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentAcceptsNonBlankTextWithoutFormattingRules` |
-| Text missing, explicit null, empty (length 0), or whitespace-only | Plain-text `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithInvalidTextField`; `StudentServiceTest.registerStudentWithInvalidTextField` covers null, empty, and whitespace without a repository call |
-| Text supplied as an array | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableTextField` |
-| Text at 254, 255, and 256 characters | `201`, `201`, `400` respectively; overflow saves no row | `PostgresStudyMateApiIt.registrationAtPostgresTextColumnBoundaries`; `StudentServiceTest.registerStudentWithInvalidTextField` covers overflow before any repository call |
-| `name` at 255 and 256 supplementary Unicode code points | `201` and `400` respectively | `PostgresStudyMateApiIt.registrationCountsUnicodeCodePointsAtTextBoundary` |
-| Unused ID, registered ID, and concurrent requests for the same unused ID | `201`, `409`, and one `201` plus one `409` with one committed row | `StudentServiceTest.registerStudentSuccess`, `registerStudentWithDuplicateId`; `RegisterStudentIntegrationTest.registerStudentDuplicateId`; `PostgresStudyMateApiIt.concurrentRegistrationsOfSameIdReturnCreatedAndConflict` |
-| Distinct IDs, shared email, simultaneous independent clients | Both `201` with distinct UUIDs and committed rows; a retry returns `409` | `LiveStudyMateApiTests.independentClientsRegisterConcurrentlyAndCommitDistinctKeys` (H2 and PostgreSQL) |
-| `year` at 1, 2, and `Integer.MAX_VALUE` | Accepted and echoed | `StudentServiceTest.registerStudentSuccess`; `RegisterStudentIntegrationTest.registerStudentSuccess` |
-| `year` at `Integer.MIN_VALUE`, −1, and 0; omitted JSON `year` | Service rejects non-positive values. Omitted JSON `year` defaults to 0. | `StudentServiceTest.registerStudentWithNonPositiveYear`; `RegisterStudentIntegrationTest.registerStudentWithNonPositiveYear`, `registerStudentWithMissingYear` |
-| `year` explicitly null, nonnumeric, or immediately outside either signed 32-bit boundary | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableYear` |
-| Null service argument; absent, JSON null, malformed, or array request body | Service rejects null; Spring rejects unreadable HTTP input with `400` | `StudentServiceTest.registerStudentWithNullStudent`; `RegisterStudentIntegrationTest.registerStudentWithUnreadableBody` |
-| JSON content type with no API key; body with missing or plain-text content type | JSON succeeds for valid data; unsupported media returns `415` with no row | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentRejectsUnsupportedContentType` |
-| Generated key unused or already present; lookup ID found or missing | Save a UUID v4; retry on key collision; lookup returns a student or null | `StudentServiceTest.registerStudentSuccess`, `registerStudentRetriesWhenGeneratedKeyAlreadyExists`, `findStudentByIdReturnsStoredStudent`, `findStudentByIdReturnsNullForUnknownId` |
-| Controller receives a saved student, a validation error, or a duplicate error | Full JSON mapping with `201`, validation `400`, or duplicate `409` | `ApiControllerTest.registerStudentSuccessReturnsCreated`, `registerStudentWithInvalidInformationReturnsBadRequest`, `registerStudentWithDuplicateIdReturnsConflict` |
-| Database rejects an unrelated unique constraint | `500`; no second row | `PostgresStudyMateApiIt.registrationDoesNotTranslateUnrelatedUniqueConstraint` |
+| ID | Input / partition | Expected result | Test class and method |
+|---|---|---|---|
+| `RS-01` | Text with valid content, including a single character, surrounding whitespace, and an email without a required format | `201`; supplied values are returned | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentAcceptsNonBlankTextWithoutFormattingRules` |
+| `RS-02` | Text missing, explicit null, empty (length 0), or whitespace-only | Plain-text `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithInvalidTextField`; `StudentServiceTest.registerStudentWithInvalidTextField` covers null, empty, and whitespace without a repository call |
+| `RS-03` | Text supplied as an array | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableTextField` |
+| `RS-04` | Text at 254, 255, and 256 characters | `201`, `201`, `400` respectively; overflow saves no row | `PostgresStudyMateApiIt.registrationAtPostgresTextColumnBoundaries`; `StudentServiceTest.registerStudentWithInvalidTextField` covers overflow before any repository call |
+| `RS-05` | `name` at 255 and 256 supplementary Unicode code points | `201` and `400` respectively | `PostgresStudyMateApiIt.registrationCountsUnicodeCodePointsAtTextBoundary` |
+| `RS-06` | Unused ID, registered ID, and concurrent requests for the same unused ID | `201`, `409`, and one `201` plus one `409` with one committed row | `StudentServiceTest.registerStudentSuccess`, `registerStudentWithDuplicateId`; `RegisterStudentIntegrationTest.registerStudentDuplicateId`; `PostgresStudyMateApiIt.concurrentRegistrationsOfSameIdReturnCreatedAndConflict` |
+| `RS-07` | Distinct IDs, shared email, simultaneous independent clients | Both `201` with distinct UUIDs and committed rows; a retry returns `409` | `LiveStudyMateApiTests.independentClientsRegisterConcurrentlyAndCommitDistinctKeys` (H2 and PostgreSQL) |
+| `RS-08` | `year` at 1, 2, and `Integer.MAX_VALUE` | Accepted and echoed | `StudentServiceTest.registerStudentSuccess`; `RegisterStudentIntegrationTest.registerStudentSuccess` |
+| `RS-09` | `year` at `Integer.MIN_VALUE`, −1, and 0; omitted JSON `year` | Service rejects non-positive values. Omitted JSON `year` defaults to 0. | `StudentServiceTest.registerStudentWithNonPositiveYear`; `RegisterStudentIntegrationTest.registerStudentWithNonPositiveYear`, `registerStudentWithMissingYear` |
+| `RS-10` | `year` explicitly null, nonnumeric, or immediately outside either signed 32-bit boundary | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableYear` |
+| `RS-11` | Null service argument; absent, JSON null, malformed, or array request body | Service rejects null; Spring rejects unreadable HTTP input with `400` | `StudentServiceTest.registerStudentWithNullStudent`; `RegisterStudentIntegrationTest.registerStudentWithUnreadableBody` |
+| `RS-12` | JSON content type with no API key; body with missing or plain-text content type | JSON succeeds for valid data; unsupported media returns `415` with no row | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentRejectsUnsupportedContentType` |
+| `RS-13` | Generated key unused or already present; lookup ID found or missing | Save a UUID v4; retry on key collision; lookup returns a student or null | `StudentServiceTest.registerStudentSuccess`, `registerStudentRetriesWhenGeneratedKeyAlreadyExists`, `findStudentByIdReturnsStoredStudent`, `findStudentByIdReturnsNullForUnknownId` |
+| `RS-14` | Controller receives a saved student, a validation error, or a duplicate error | Full JSON mapping with `201`, validation `400`, or duplicate `409` | `ApiControllerTest.registerStudentSuccessReturnsCreated`, `registerStudentWithInvalidInformationReturnsBadRequest`, `registerStudentWithDuplicateIdReturnsConflict` |
+| `RS-15` | Database rejects an unrelated unique constraint | `500`; no second row | `PostgresStudyMateApiIt.registrationDoesNotTranslateUnrelatedUniqueConstraint` |
 
 #### Registration defects and verification
 
@@ -749,7 +749,9 @@ Every component was developed on its own branch and merged into `main` through a
 - “Verify that 254 and 255 characters remain accepted and 256 characters are rejected with 400 for each affected field.”
 - “Document all RegisterStudent equivalence partitions and boundary cases. Map each partition to the actual test class and method.”
 
-**Total token usage:** Unavailable. The Codex session did not provide a verified total for these contributions.
+**Measured Codex usage through the completed December 6 audit:** 11,928,412 tokens for StudyMate T4, attribution, and the team static audit, and 3,413,224 for PrepPal assessment and testing. Combined: **15,341,636 processed tokens**. Counts come from local Codex Desktop usage metadata, summing one usage record per response and grouping by task. Input includes cached input. The figures exclude unrelated sessions, this in-progress follow-up, and Iteration 1 or other work without recoverable records. The [usage breakdown](reports/static-analysis-t4/codex-usage.txt) contains aggregate counts only.
+
+**ChatGPT (OpenAI):** Used separately for planning, interpreting the T4 rubric, reviewing results, and drafting instructions for Codex. Representative prompt topics were mapping tasks to the rubric, reviewing the registration verification, and drafting a scoped Codex audit request. Exact ChatGPT token usage is unavailable.
 
 ### Study Preference component (Ugorji Benjamin Barrah)
 
@@ -782,7 +784,8 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
 | Ziyue Fang | Leave Study Group, iteration 1 fixes | Claude Opus 5.5 (Anthropic)             | ~6,000,000 |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
-| Kevin Chuang | Register Student | OpenAI Codex | Unavailable |
+| Kevin Chuang | Register Student and T4 audit | OpenAI Codex | 11,928,412 StudyMate + 3,413,224 PrepPal (measured) |
+| Kevin Chuang | Planning and rubric review | ChatGPT (OpenAI) | Unavailable |
 | Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (self-reported estimate) |
 
 ---

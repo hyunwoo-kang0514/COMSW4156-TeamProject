@@ -74,6 +74,7 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
   }
 
   // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: synchronized duplicate regression.
+  // Partitions: RS-06.
   @Test
   void concurrentRegistrationsOfSameIdReturnCreatedAndConflict() throws Exception {
     String studentId = "same-id";
@@ -139,6 +140,7 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
   }
 
   // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: PostgreSQL column boundaries.
+  // Partitions: RS-04.
   @ParameterizedTest
   @CsvSource({"studentId,student_id", "name,name", "email,email", "school,school", "major,major"})
   void registrationAtPostgresTextColumnBoundaries(String field, String column) throws Exception {
@@ -167,6 +169,7 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
   }
 
   // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: supplementary code points.
+  // Partitions: RS-05.
   @Test
   void registrationCountsUnicodeCodePointsAtTextBoundary() throws Exception {
     String character = "🎓";
@@ -190,6 +193,7 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
   }
 
   // AI-generated (OpenAI Codex), reviewed by Kevin Chuang: unrelated uniqueness errors.
+  // Partitions: RS-15.
   @Test
   void registrationDoesNotTranslateUnrelatedUniqueConstraint() throws Exception {
     try (Connection connection = dataSource.getConnection();

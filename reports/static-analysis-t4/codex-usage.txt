@@ -1,0 +1,26 @@
+Kevin Chuang — Codex Desktop usage through the completed December 6 audit
+
+Scope                             Responses        Input      Cached*     Output        Total
+StudyMate T4, attribution, audit        103   11,884,047   11,388,032     44,365   11,928,412
+PrepPal assessment and testing           21    3,399,857    3,352,448     13,367    3,413,224
+Combined                                124   15,283,904   14,740,480     57,732   15,341,636
+
+* Cached tokens are included in input. Reasoning tokens are included in
+  output. Neither is added a second time. These counts measure processed
+  tokens including reused context. They are not a billing estimate.
+
+Method: from local usage metadata for the project Codex Desktop session,
+group per-response usage by root turn and count each response ID once.
+Separate StudyMate and PrepPal turns. Do not sum cumulative snapshots.
+The combined count through PR #35 submission was 12,763,546, matching
+the cumulative checkpoint for that cutoff. The completed team audit
+added 2,578,090 StudyMate tokens. There was no other attributable session
+in the available active and archived logs.
+
+Exclusions: unrelated workspaces, the current in-progress documentation
+follow-up, and Iteration 1 or other work without recoverable records.
+No estimate was substituted for missing records. The report contains
+aggregate usage only. It includes no session transcript or identifiers.
+
+ChatGPT (OpenAI) was used separately for planning, rubric interpretation,
+reviewing results, and drafting Codex instructions. Exact usage is unavailable.
