@@ -77,13 +77,4 @@ public class StudentServiceTest {
   }
 
   @Test
-  void registerStudentWithMissingName() {
-    student.setName(null);
-
-    assertThrows(IllegalArgumentException.class, () -> studentService.registerStudent(student));
-
-    verify(studentRepository, never()).save(any(Student.class));
-  }
-
-
-}
+ 

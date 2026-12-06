@@ -1,4 +1,5 @@
 package com.studymate;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -7,8 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.studymate.dto.JoinGroupRequest;
-import org.hibernate.mapping.Join;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -127,7 +126,8 @@ public class FindJoinIntegrationTest {
         void findReturnsGroupCreatedThroughApi() throws Exception {
             TestStudent owner = register();
             TestStudent seeker = register();
-            String courseName = "COMS4156";
+            // Unique course so groups created by other tests never show up here
+            String courseName = "IT-FIND-1";
             // create group -> owner
             long groupId = createGroup(owner, courseName, 3);
             // save preference of the seeker
@@ -152,9 +152,9 @@ public class FindJoinIntegrationTest {
             long studentId = student.id();
 
             mockMvc.perform(
-                    get("/api/find")
-                    .header("X-API-KEY", apiKey)
-                    .param("studentId", String.valueOf(studentId)))
+                            get("/api/find")
+                                    .header("X-API-KEY", apiKey)
+                                    .param("studentId", String.valueOf(studentId)))
                     .andExpect(status().isUnauthorized());
 
         }
@@ -179,7 +179,8 @@ public class FindJoinIntegrationTest {
         void findReturnBadRequest() throws Exception {
             TestStudent student = register();
             String apiKey = student.apiKey();
-            String studentId = String.valueOf(student.studentId());
+            // Database id (numeric), so the 400 comes from the missing preference, not from parsing
+            String studentId = String.valueOf(student.id());
             mockMvc.perform(
                             get("/api/find")
                                     .header("X-API-KEY", apiKey)
@@ -210,7 +211,7 @@ public class FindJoinIntegrationTest {
     }
 
     @Nested
-    class join {
+    class Join {
         TestStudent groupOwner;
         TestStudent seeker;
         String courseName = "COMS4156";
@@ -225,7 +226,7 @@ public class FindJoinIntegrationTest {
             groupId = createGroup(groupOwner, courseName, 3);
             // save preference of the seeker
             savePreference(seeker, courseName, 3);
-            String request = joinBody(seeker, groupId);
+            request = joinBody(seeker, groupId);
         }
 
         @Test
@@ -267,6 +268,89 @@ public class FindJoinIntegrationTest {
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content(request))
                     .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void joinWithNonExistStudentId() throws Exception {
+            // Numeric id that is not in the database, so the JSON is valid and the lookup fails
+            String request = "{\"studentId\":999999,\"groupId\":" + groupId + "}";
+            mockMvc.perform(
+                            post("/api/join")
+                                    .header("X-API-KEY", seeker.apiKey())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void joinWithNonExistGroupId() throws Exception {
+            // Real student, numeric group id that is not in the database
+            String request = "{\"studentId\":" + seeker.id() + ",\"groupId\":999999}";
+            mockMvc.perform(
+                            post("/api/join")
+                                    .header("X-API-KEY", seeker.apiKey())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void joinGroupAndIsAlreadyMember() throws Exception {
+            request = joinBody(seeker, groupId);
+
+            // First join
+            mockMvc
+                    .perform(
+                            post("/api/join")
+                                    .header("X-API-KEY", seeker.apiKey())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.groupId").value(groupId))
+                    .andExpect(jsonPath("$.numMembers").value(2))
+                    .andExpect(jsonPath("$.memberIds", hasItem(seeker.studentId())));
+
+            // Second Join
+            mockMvc
+                    .perform(
+                            post("/api/join")
+                                    .header("X-API-KEY", seeker.apiKey())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.numMembers").value(2))
+                    .andExpect(jsonPath("$.memberIds.length()").value(2));
+
+        }
+
+        @Test
+        void joinGroupNotAvailableGroupSize() throws Exception {
+            groupId = createGroup(groupOwner, "test-course", 2);
+            TestStudent seeker2 = register();
+            String request = joinBody(seeker2, groupId);
+
+            // Make the fulled group
+            mockMvc
+                    .perform(
+                            post("/api/join")
+                                    .header("X-API-KEY", seeker.apiKey())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.numMembers").value(2))
+                    .andExpect(jsonPath("$.maxMembers").value(2))
+                    .andExpect(jsonPath("$.memberIds.length()").value(2));
+
+            request = joinBody(seeker, groupId);
+            // Join that fulled group
+            mockMvc
+                    .perform(
+                            post("/api/join")
+                                    .header("X-API-KEY", seeker.apiKey())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isBadRequest());
+
         }
 
 

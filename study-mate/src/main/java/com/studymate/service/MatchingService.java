@@ -182,8 +182,4 @@ public class MatchingService {
     rankedGroups.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
     List<StudyGroup> matchResult = new ArrayList<>();
     for (int i = 0; i < rankedGroups.size() && i < MAX_MATCH_RESULT; i++) {
-      matchResult.add(rankedGroups.get(i).getKey());
-    }
-    return matchResult;
-  }
-}
+  

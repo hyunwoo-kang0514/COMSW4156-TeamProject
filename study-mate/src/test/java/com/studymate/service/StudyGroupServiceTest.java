@@ -311,36 +311,4 @@ public class StudyGroupServiceTest {
     when(studyGroupRepository.save(studyGroup)).thenReturn(studyGroup);
 
     // Act
-    StudyGroup result = studyGroupService.leaveGroup(student, studyGroup);
-
-    // Assert
-    assertEquals(List.of("jw2022"), result.getMemberIds());
-    assertThat(result.getNumMembers()).isEqualTo(1);
-  }
-
-  @Test
-  void leaveGroupNeverDropsMemberCountBelowZero() {
-    // Arrange: numMembers out of sync with memberIds
-    studyGroup.setNumMembers(0);
-    when(studyGroupRepository.save(studyGroup)).thenReturn(studyGroup);
-
-    // Act
-    StudyGroup result = studyGroupService.leaveGroup(student, studyGroup);
-
-    // Assert
-    assertThat(result.getNumMembers()).isEqualTo(0);
-  }
-
-  @Test
-  void leaveGroupKeepsRecruitingFlagUnchanged() {
-    // Arrange
-    studyGroup.setRecruiting(false);
-    when(studyGroupRepository.save(studyGroup)).thenReturn(studyGroup);
-
-    // Act
-    StudyGroup result = studyGroupService.leaveGroup(student, studyGroup);
-
-    // Assert
-    assertFalse(result.isRecruiting());
-  }
-}
+    St
