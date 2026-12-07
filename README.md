@@ -519,6 +519,7 @@ The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCre
 | G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
 | G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
 | G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
+| G-U19 | Registered creator at or just above the minimum positive ID | Valid | 1 (B: minimum), 2 (B: one above) | Save group with the creator as its first member | `acceptsRegisteredCreatorAtPositiveIdBoundary` |
 
 #### API partitions for `POST /api/groups`
 

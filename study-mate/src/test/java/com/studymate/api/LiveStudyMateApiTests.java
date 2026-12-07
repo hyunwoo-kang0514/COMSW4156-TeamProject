@@ -117,6 +117,7 @@ class LiveStudyMateApiTests {
         });
   }
 
+  /** G-A01: Repeated valid requests persist separate groups. */
   @Test
   void repeatedHttpRequestsPersistSeparateGroups() throws Exception {
     HttpResponse<String> first = create(validGroup());
@@ -129,6 +130,7 @@ class LiveStudyMateApiTests {
     assertEquals(2, groups.count());
   }
 
+  /** G-A02: Missing key. */
   @Test
   void missingKeyRejectsCreationWithoutSaving() throws Exception {
     HttpResponse<String> response =
@@ -137,6 +139,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A03: Blank key. */
   @Test
   void blankKeyRejectsCreationWithoutSaving() throws Exception {
     HttpResponse<String> response =
@@ -145,6 +148,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A04: Unknown key. */
   @Test
   void unregisteredKeyRejectsCreationWithoutSaving() throws Exception {
     HttpResponse<String> response =
@@ -153,6 +157,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A05: Unknown creator. */
   @Test
   void unknownCreatorReturnsNotFoundWithoutSaving() throws Exception {
     ObjectNode request = validGroup().put("creatorStudentId", Long.MAX_VALUE);
@@ -163,6 +168,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A06: Invalid group fields. */
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -186,6 +192,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A08: Server-controlled or unknown field. */
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -205,6 +212,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A07: Unreadable request body. */
   @ParameterizedTest
   @ValueSource(strings = {"", "null", "{", "[]", "{\"creatorStudentId\":\"invalid\"}"})
   void malformedJsonReturnsBadRequestWithoutSaving(String body) throws Exception {
@@ -213,6 +221,7 @@ class LiveStudyMateApiTests {
     assertEquals(0, groups.count());
   }
 
+  /** G-A09: Unsupported content type. */
   @Test
   void plainTextReturnsUnsupportedMediaTypeWithoutSaving() throws Exception {
     HttpResponse<String> response =
