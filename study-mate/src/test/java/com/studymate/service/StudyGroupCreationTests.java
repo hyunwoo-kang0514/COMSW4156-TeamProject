@@ -167,6 +167,21 @@ class StudyGroupCreationTests {
       verifyNoInteractions(studentService, repository);
     }
 
+    /** G-U19: The first two positive IDs can identify a registered creator. AI-assisted with Codex. */
+    @ParameterizedTest
+    @ValueSource(longs = {1, 2})
+    void acceptsRegisteredCreatorAtPositiveIdBoundary(long creatorId) {
+      request.setCreatorStudentId(creatorId);
+      creator.setId(creatorId);
+      when(studentService.findStudentById(creatorId)).thenReturn(creator);
+      when(repository.save(any(StudyGroup.class))).thenAnswer(call -> call.getArgument(0));
+
+      StudyGroup group = service.createStudyGroup(request);
+
+      assertEquals(List.of(creator.getStudentId()), group.getMemberIds());
+      verify(repository).save(group);
+    }
+
     /** G-U03: Unknown creator. */
     @Test
     void rejectsUnknownCreatorWithoutSaving() {
