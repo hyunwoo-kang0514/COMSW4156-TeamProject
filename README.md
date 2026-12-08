@@ -4,6 +4,8 @@ StudyMate is a REST API that helps students at the same school/course find and j
 
 **GitHub repository:** https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject
 
+**Client repository:** https://github.com/hyunwoo-kang0514/preppalAI. PrepPal is a separate, independent client that uses only the StudyMate HTTP API. Its README explains what the client does, how to build and run it, how to connect it to the hosted service on Cloud Run, how multiple client instances are told apart, and how to run the client/service end-to-end tests.
+
 ## Authors / Team Members
 
 | Name | UNI | Area of responsibility (this iteration) |
@@ -172,9 +174,9 @@ cd study-mate
 
 ---
 
-## 1. Implementation Status (this iteration / MVP)
+## 1. Implementation Status (final, iteration 2)
 
-All six operations from the proposal are implemented, unit-tested, and API-tested in this iteration:
+All six operations from the proposal are implemented, unit-tested, API-tested, and deployed on Cloud Run:
 
 | Operation | Method & Path                    | Owner |
 |---|----------------------------------|---|
@@ -187,11 +189,11 @@ All six operations from the proposal are implemented, unit-tested, and API-teste
 | Join Study Group | `POST /api/join`                 | Hyunwoo Kang |
 | Leave Study Group | `POST /api/leave`                | Ziyue Fang |
 
-Known limitations in this iteration:
+Known limitations of the final version:
 
 - `meetingMode` is compared as an exact, case-sensitive string when matching. `POST /api/groups` only accepts `IN_PERSON`, `ONLINE`, or `HYBRID`, while preferences accept any string, so a preference must use one of those three exact values to match groups created through the API.
-- The API key proves the caller is *a* registered student. Only `POST /api/leave` also checks that the key belongs to the student named in the request; the other endpoints do not check ownership.
-- `POST /api/` and `PUT /api/{id}` are mounted directly under `/api`; they will move to a `/api/preferences` path in the next iteration.
+- Key ownership: `GET /api/find`, `POST /api/join`, and `POST /api/leave` return `403` unless the `X-API-KEY` belongs to the student named in the request, so one client cannot act for another client's student. `POST /api/groups` and the preference endpoints (`POST /api/`, `PUT`/`GET /api/{id}`) check only that the key belongs to *a* registered student.
+- The preference endpoints stay at `POST /api/` and `PUT`/`GET /api/{id}` instead of moving to `/api/preferences` as planned after iteration 1. The PrepPal client, the cURL scripts, and the test suites were all built against these paths, and moving them would have broken existing clients without adding functionality.
 
 ---
 
@@ -577,8 +579,8 @@ Failsafe too. The recorded PostgreSQL run is in
 
 ### Test Coverage
 - **Tool:** JaCoCo (`jacoco-maven-plugin` 0.8.14), configured in `study-mate/pom.xml`; the report is generated during `./mvnw verify`.
-- **Result:** **91.01% branch coverage (162 of 178 branches)** over all main code, above the 55% target for this iteration (and the 80% target for the next one).
-- **Checked-in reports:** [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml) and [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
+- **Result (final, iteration 2):** in CI, the full suite (536 Surefire tests plus 56 PostgreSQL Failsafe tests) reaches **97.97% branch coverage (241 of 246 branches)**. Locally, `./mvnw verify` without the PostgreSQL profile reaches 96.34% (237 of 246). Both are above the 80% target.
+- **Checked-in reports:** final: [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) and [reports/t4-final/jacoco-coverage.xml](reports/t4-final/jacoco-coverage.xml); CI: [reports/ci/pr44-d0bdd3e/site/jacoco/](reports/ci/pr44-d0bdd3e/site/jacoco/jacoco.csv). Iteration 1 (91.01%, 162 of 178 branches): [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv) and [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
 
 ### Bugs found by the tests and fixed
 - `POST /api/join` had two `@RequestBody` parameters and failed over real HTTP; it now takes a `JoinGroupRequest`.
@@ -802,6 +804,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MO-7` | Invalid: either list is `null` | `0`, no exception | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.nullSlotListsOverlapZero` |
 | `MO-8` | Invalid: group slot ends before it starts (16:00–14:00) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.invertedSlotOverlapsZero` |
 | `MO-9` | Boundary: overlap of exactly 1 minute (15:59–17:00) | `1` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.oneMinuteOverlap` |
+| `MO-10` | Invalid: a `null` slot, or a slot with no day or no start time (SA-03) | Skipped; the valid slots still count (`60`) | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.incompleteSlotsAreSkipped` |
 
 **`MatchingService.getTimeScore(overlapMinutes)`**
 
@@ -902,6 +905,7 @@ Each row lists the `ApiControllerTest` method (mocked services) and, where one e
 - **Concurrent joins overfilled a group.** `joinGroup` read the group, checked capacity, and saved it, with nothing stopping two requests from passing the check together. Against the old code, `J10` showed five of six clients getting `200` for a group with one open seat. The endpoint now calls `StudyGroupService.joinGroupAtomically`, which takes the seat with a single conditional `UPDATE` (`StudyGroupRepository.reserveSeat`) inside a transaction, so only one client wins. `J11` checks that the same student racing itself is still stored once.
 - **Any valid key could act for any student.** `GET /api/find` and `POST /api/join` only checked that the key existed, so one client could read another student's matches or add another student to a group. Both now return `403` unless the key belongs to the student in the request, like `POST /api/leave`. Found by `F8` and `J7`.
 - **Students with no study style scored full style points.** `getStyleScore` returned `25` when the student listed no style, because `0` shared equals `0` preferred, so an empty preference outranked real matches. A null list threw an exception (a `500` from `/api/find`). Both now score `0`. Found by `MY-4`, `MY-5`, and `MG-4`.
+- **Incomplete time slots crashed matching (static analysis SA-03).** Preferences store time slots as sent, and `getOverlapMinutes` dereferenced the start and end times of every slot on a matching day, so a slot with a missing time made `GET /api/find` fail. Incomplete slots are now skipped. Checked by `MO-10`.
 
 ## 7. Manual End-to-End Verification (against real Postgres/Supabase)
 
@@ -967,7 +971,7 @@ WHERE g.group_id = 11;
 - **Tool:** Checkstyle, via `maven-checkstyle-plugin` 3.6.0 (Checkstyle 9.3).
 - **Ruleset:** the bundled **`google_checks.xml`** (Google Java Style).
 - **Configuration:** `study-mate/pom.xml`. It checks both `src/main` and `src/test` (`includeTestSourceDirectory=true`) and counts every Google-style warning as a violation (`violationSeverity=warning`), so `./mvnw verify` fails unless the whole codebase is clean.
-- **Latest report:** [reports/checkstyle-report.txt](reports/checkstyle-report.txt) (summary) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml) (full output). **Result: 0 violations across all 35 Java files.**
+- **Latest report (final, iteration 2):** [reports/t4-final/checkstyle-result.xml](reports/t4-final/checkstyle-result.xml). **Result: 0 violations** across all main and test sources. The CI copy for the release is under [reports/ci/](reports/ci/). The iteration 1 reports remain at [reports/checkstyle-report.txt](reports/checkstyle-report.txt) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml).
 - Code was formatted with google-java-format (via `com.spotify.fmt:fmt-maven-plugin`, which is not part of the build). To reformat after editing:
   ```bash
   ./mvnw com.spotify.fmt:fmt-maven-plugin:2.25:format
@@ -981,8 +985,9 @@ WHERE g.group_id = 11;
 **Self-documenting code:** classes and methods use descriptive names (`findCompatibleStudyGroups`, `isMember`, `canJoin`, `joinGroup`, `leaveGroup`, `validateApiKey`). Every class has a Javadoc header, and public methods document their parameters, return values, and status codes. Inline comments explain the reasoning where it is not obvious, such as the idempotency short-circuits in join/leave and the scoring rules in `MatchingService`.
 
 ### Static Analysis
-- **Tool:** PMD 7.17.0 (`maven-pmd-plugin` 3.28.0), default ruleset, run during `./mvnw verify`.
-- **T4 pre-fix evidence:** [Static analysis report](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). Codex's source review found SA-01 through SA-05. The report records the rules, commands, prompt, revision, and proposed fixes. The team will produce an after report once the fixes land.
+- **Tools:** PMD 7.17.0 (`maven-pmd-plugin` 3.28.0) with the default ruleset, run in CI and during `./mvnw verify`. For the T4 before/after reports we also used PMD's stricter Error Prone and Multithreading categories, SpotBugs 4.9.8 (Max effort, Low threshold, default detectors), and an AI-assisted source review for real bugs. No checks were disabled. The stricter PMD categories only reported 5 style advisories (literals in `if` conditions, one duplicate literal, a method-local `HashMap`), so the AI review was added to look for genuine bugs.
+- **Before (pre-fix):** [before.txt](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). The source review found SA-01 to SA-05. The report records the rules, commands, prompt, revision, and proposed fixes.
+- **After (post-fix):** [after.txt](reports/static-analysis-t4/after.txt) with [default PMD](reports/static-analysis-t4/after/pmd-default.xml), [broader PMD](reports/static-analysis-t4/after/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/after/spotbugs.xml), run with the same commands. Fixed: SA-01 (missing join IDs), SA-02 for join (concurrent joins overfilling a group), SA-03 in matching (incomplete time slots), and SA-04 (over-capacity groups recommended). Each fix has a regression test, and re-applying the review criteria no longer reports these findings. Still open: SA-02 for leave, SA-03 validation on the preference side, and SA-05 (group text length). The after report gives each owner and the remaining fix.
 
 ---
 
@@ -1008,7 +1013,7 @@ The job starts a PostgreSQL 17 service container and runs these steps from `stud
 3. Download the `ci-reports-<sha>` artifact from the run page for the raw reports.
 4. To reproduce CI locally, run the same commands from `study-mate/`, with the PostgreSQL environment from Section 6 for the Failsafe suite. Then run `scripts/ci-summary.sh` for the same table.
 
-**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. That includes the run for the tagged release.
+**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. [`reports/ci/pr44-d0bdd3e/`](reports/ci/pr44-d0bdd3e/ci-summary.md) is the run for the iteration 2 release code (PR #44, run 47974924473). The tagged release commit differs from it only by these committed report files. The CI run on the release tag itself is listed under **Actions → CI**.
 
 ---
 
@@ -1040,7 +1045,7 @@ No other third-party source code is copied into the repository. Libraries and to
 
 Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Projects** board:
 
-- **Project board:** [StudyMate — Iteration 1](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
+- **Project board:** [StudyMate — Iterations 1 & 2](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
 - **Issues:** https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues?q=is%3Aissue
 
 | Issue | Task | Owner |
@@ -1055,6 +1060,13 @@ Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Pro
 | [#17](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/17) | Iteration 1 cleanup: Checkstyle, preference 404 fixes, reports | Ziyue Fang (Tobbs2005) |
 | [#18](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/18) | Document AI usage for every component | All members |
 | [#19](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/19) | Tag the first-iteration release on `main` | All members |
+| [#46](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/46) | Iteration 2 Find / Join: partition, integration and concurrency tests; bug fixes (PRs #36, #42) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#47](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/47) | Iteration 2 Register Student: testing, bug fixes, static analysis audit (PRs #34, #35) | Kevin Chuang (kchua220) |
+| [#48](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/48) | Iteration 2 cloud deployment (Cloud Run + Cloud SQL) and Create Study Group tests (PRs #37, #39, #40) | Hyunwoo Kim (hywkim-brian) |
+| [#49](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/49) | Iteration 2 Leave Study Group: tests, CI reports, API docs (PR #38) | Ziyue Fang (Tobbs2005) |
+| [#50](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/50) | Iteration 2 Study Preference: error handling and documentation (PR #41) | Ugorji Benjamin Barrah (ubb2000) |
+| [#51](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/51) | PrepPal client and client/service end-to-end tests ([preppalAI](https://github.com/hyunwoo-kang0514/preppalAI) PRs #1, #2) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#52](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/52) | Final release: static analysis after report, final reports, release tag (PR #44) | Hyunwoo Kang (hyunwoo-kang0514) |
 
 Every component was developed on its own branch and merged into `main` through a pull request.
 
@@ -1086,7 +1098,7 @@ Every component was developed on its own branch and merged into `main` through a
 
 **Iteration 2 (Claude Code, Claude Opus 5.5, CLI, Hyunwoo Kang's account).** Code written without AI is not marked: `MatchingService` and `MatchingServiceTest` were written by Hyunwoo Kang, and so were the iteration 2 partition tests in `MatchingServiceTest`, `StudyGroupServiceTest` (`CanJoin`) and most of `FindJoinIntegrationTest` (its AI-generated helpers are marked). Claude Code was used for the following, each marked inline with `AI-generated (Claude Code)` or `AI-fixed (Claude Code)` and reviewed by Hyunwoo Kang:
 - Reviewed the find/join component against the T4 rubric, then found and fixed three defects listed under [Find/join defects and verification](#findjoin-defects-and-verification): concurrent joins overfilling a group (`StudyGroupRepository.reserveSeat`, `StudyGroupService.joinGroupAtomically`), missing key-ownership checks on find and join (`ApiController`), and the empty-style score (`MatchingService.getStyleScore`, plus input guards in `getSizeScore` and `getOverlapMinutes`).
-- Added the invalid and boundary partitions `MF-4`, `MS-6`–`MS-7`, `MY-4`–`MY-6`, `MO-6`–`MO-9`, `MT-5`, `MG-3`–`MG-4`, `JG-2`–`JG-4`, `F8`, `J7`, `J9`–`J11`, the `0`/`-1` cases of `F2`/`J2`/`J3`, and the `J5` last-seat boundary. Wrote `ConcurrentJoinApiTests` (whole class) and updated `api-test-find-join.sh` and the README tables for find/join.
+- Added the invalid and boundary partitions `MF-4`, `MS-6`–`MS-7`, `MY-4`–`MY-6`, `MO-6`–`MO-10`, `MT-5`, `MG-3`–`MG-4`, `JG-2`–`JG-4`, `F8`, `J7`, `J9`–`J11`, the `0`/`-1` cases of `F2`/`J2`/`J3`, and the `J5` last-seat boundary. Wrote `ConcurrentJoinApiTests` (whole class) and updated `api-test-find-join.sh` and the README tables for find/join.
 
 Representative prompts (translated from Korean):
 - "Fetch the latest main, then check my part, find and join, against this rubric." (rubric pasted)
@@ -1227,7 +1239,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 
 | Member | Component | Tool                                    | Total tokens |
 |---|---|-----------------------------------------|--|
-| Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
+| Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (iteration 1) + ~50,000 (iteration 2) (estimates) |
 | Ziyue Fang | Leave Study Group, iteration 1 fixes, iteration 2 leave tests and CI | Claude Opus 5.5 (Anthropic)             | ~6,000,000 (iteration 1) + ~1,500,000 (iteration 2, estimate) |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
 | Kevin Chuang | Register Student and T4 audit | OpenAI Codex, ChatGPT | ~1.9M StudyMate + ~800K PrepPal (Codex estimate); ChatGPT unavailable |
@@ -1236,6 +1248,15 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 ---
 
 ## 13. Final Verification
+
+**Iteration 2 (final) project-wide record**, run from `study-mate/` on December 7, 2026 with every component merged (main `0fddba1` plus this release's changes):
+
+| Check | Command | Result | Report |
+|---|---|---|---|
+| Style | `./mvnw -B checkstyle:check` | 0 violations | [reports/t4-final/checkstyle-result.xml](reports/t4-final/checkstyle-result.xml) |
+| Static analysis | `./mvnw -B compile pmd:check` | 0 violations | [reports/t4-final/pmd.xml](reports/t4-final/pmd.xml) |
+| Tests and coverage | `./mvnw -B verify` | 541 tests, 0 failures, 0 errors; 96.34% branch coverage | [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) |
+| CI (adds the PostgreSQL Failsafe suite) | GitHub Actions `-Ppostgres-api verify` | Checkstyle 0, PMD 0; 536 Surefire + 56 Failsafe tests, 0 failures; 97.97% branch coverage | [reports/ci/pr44-d0bdd3e/ci-summary.md](reports/ci/pr44-d0bdd3e/ci-summary.md) |
 
 See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the latest PostgreSQL-profile run and before/after reports.
 
