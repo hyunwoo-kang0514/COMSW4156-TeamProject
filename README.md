@@ -1106,6 +1106,7 @@ OpenAI Codex also helped organize the create-group tests into nested suites, add
 - `api/PostgresStudyMateApiIt.java`, PostgreSQL test configuration, and Maven/CI settings for running API tests against PostgreSQL.
 - README documentation covering endpoint inputs, outputs, status codes, side effects, example requests, and test instructions.
 
+
 **Representative example prompts:**
 
 - “Create a request class for study-group creation. Accept the group name, course, capacity, schedules, study styles, meeting mode, and creator ID. Reject server-controlled fields.”
@@ -1115,6 +1116,25 @@ OpenAI Codex also helped organize the create-group tests into nested suites, add
 - “Document the endpoint’s inputs, outputs, errors, side effects, and example usage in the README.”
 
 **Illustrative token usage:** 100,000-200,000 tokens. 
+
+### Iteration 2 (Hyunwoo Kim)
+
+
+**What Codex helped implement and verify**
+
+- Organized the create-group service and controller tests into JUnit `@Nested` suites. Added a test for group capacity `3`, one above the minimum, and a parameterized test for registered creator IDs `1` and `2`.
+- Added a distinct-API-key assertion to the existing two-student test in `FindJoinIntegrationTest.java`. 
+- Documented 19 unit partitions and 11 API partitions for `POST /api/groups` in the README. 
+- Added the Cloud SQL PostgreSQL connector to `pom.xml` and configured `application.properties` to use Cloud Run’s assigned port. Documented how to call the public API, redeploy the service, and supply the database password through Secret Manager.
+- Wrote and ran `study-mate/scripts/verify-gcp-api.py` against the deployed service. This is a literal translation of our preexisting supabase tests to gcp version
+
+**Representative prompts from this iteration**
+
+- “Implement these tests into nested suites and update the tables accordingly.”
+- “Give me an example of a README structure for public access and redeployment”
+- “CAn you suggest an equivalent test version of this (supabase db) for our new gcp endpoint (including the tests) ?”
+
+**Token usage:** 100,000-200,000 tokens
 
 ### Register Student component (Kevin Chuang)
 
