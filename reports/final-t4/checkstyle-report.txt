@@ -1,0 +1,6 @@
+Verified source commit: 0fddba1552c2f3ff2d28acfa39eeadfcba48c96d
+Checkstyle 9.3 via Maven Checkstyle plugin 3.6.0.
+Rules: bundled google_checks.xml, production and test sources, severity warning.
+Command: ./mvnw -B -Ppostgres-api clean verify
+Result: 0 violations across 46 Java files.
+Full report: checkstyle-result.xml.

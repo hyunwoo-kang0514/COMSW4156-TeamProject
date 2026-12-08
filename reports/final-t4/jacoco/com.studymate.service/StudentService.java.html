@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StudentService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">com.studymate.service</a> &gt; <span class="el_source">StudentService.java</span></div><h1>StudentService.java</h1><pre class="source lang-java linenums">package com.studymate.service;
+
+import com.studymate.domain.Student;
+import com.studymate.repository.StudentRepository;
+import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+
+/** Looks up and registers students. */
+@Service
+public class StudentService {
+
+  // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: enforce the VARCHAR(255) limit.
+  private static final int MAX_TEXT_LENGTH = 255;
+  private static final String DUPLICATE_STUDENT_ID = &quot;Student ID already registered&quot;;
+
+  // AI-generated (Claude app), reviewed by Ugorji Benjamin Barrah: year of study, 1 to 5.
+  /** Lowest accepted year of study. */
+  static final int MIN_YEAR = 1;
+
+  /** Highest accepted year of study. */
+  static final int MAX_YEAR = 5;
+
+  private final StudentRepository studentRepository;
+
+  @Autowired
+<span class="fc" id="L29">  public StudentService(StudentRepository studentRepository) {</span>
+<span class="fc" id="L30">    this.studentRepository = studentRepository;</span>
+<span class="fc" id="L31">  }</span>
+
+  /**
+   * Find student by student id.
+   *
+   * @param studentId id of the student
+   * @return corresponding Student object, return null if DNE
+   */
+  public Student findStudentById(Long studentId) {
+<span class="fc" id="L40">    return studentRepository.findById(studentId).orElse(null);</span>
+  }
+
+  /**
+   * Register a new student.
+   *
+   * &lt;p&gt;AI-assisted (OpenAI Codex), reviewed by Kevin Chuang, for the original registration flow.
+   *
+   * @param student student information
+   * @return registered student
+   */
+  public Student registerStudent(Student student) {
+
+<span class="fc bfc" id="L53" title="All 2 branches covered.">    if (student == null</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">        || invalidText(student.getStudentId())</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">        || invalidText(student.getName())</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        || invalidText(student.getEmail())</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        || invalidText(student.getSchool())</span>
+<span class="fc bfc" id="L58" title="All 2 branches covered.">        || invalidText(student.getMajor())</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        || student.getYear() &lt; MIN_YEAR</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">        || student.getYear() &gt; MAX_YEAR) {</span>
+<span class="fc" id="L61">      throw new IllegalArgumentException(&quot;Invalid student information&quot;);</span>
+    }
+
+<span class="fc bfc" id="L64" title="All 2 branches covered.">    if (studentRepository.existsByStudentId(student.getStudentId())) {</span>
+<span class="fc" id="L65">      throw new IllegalStateException(DUPLICATE_STUDENT_ID);</span>
+    }
+
+<span class="fc" id="L68">    String apiKey = UUID.randomUUID().toString();</span>
+
+<span class="fc bfc" id="L70" title="All 2 branches covered.">    while (studentRepository.existsByApiKey(apiKey)) {</span>
+<span class="fc" id="L71">      apiKey = UUID.randomUUID().toString();</span>
+    }
+
+<span class="fc" id="L74">    student.setApiKey(apiKey);</span>
+    // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: map racing student ID conflicts.
+    try {
+<span class="fc" id="L77">      return studentRepository.save(student);</span>
+<span class="fc" id="L78">    } catch (DataIntegrityViolationException exception) {</span>
+<span class="pc bpc" id="L79" title="1 of 2 branches missed.">      if (exception.getCause() instanceof ConstraintViolationException violation</span>
+<span class="pc bpc" id="L80" title="1 of 2 branches missed.">          &amp;&amp; &quot;23505&quot;.equals(violation.getSQLState())</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">          &amp;&amp; studentRepository.isStudentIdUniqueConstraint(violation.getConstraintName())) {</span>
+<span class="fc" id="L82">        throw new IllegalStateException(DUPLICATE_STUDENT_ID, exception);</span>
+      }
+<span class="fc" id="L84">      throw exception;</span>
+    }
+  }
+
+  private static boolean invalidText(String value) {
+<span class="fc bfc" id="L89" title="All 2 branches covered.">    return value == null</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        || value.isBlank()</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">        || value.codePointCount(0, value.length()) &gt; MAX_TEXT_LENGTH;</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

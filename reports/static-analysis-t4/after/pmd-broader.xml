@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pmd xmlns="http://pmd.sourceforge.net/report/2.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://pmd.sourceforge.net/report/2.0.0 https://pmd.github.io/schema/report_2_0_0.xsd" version="7.17.0" timestamp="2026-12-07T21:51:55.175">
+<file name="study-mate/src/main/java/com/studymate/controller/ApiController.java">
+<violation beginline="68" endline="68" begincolumn="30" endcolumn="41" rule="AvoidDuplicateLiterals" ruleset="Error Prone" package="com.studymate.controller" class="ApiController" method="createStudyGroup" externalInfoUrl="https://docs.pmd-code.org/pmd-doc-7.17.0/pmd_rules_java_errorprone.html#avoidduplicateliterals" priority="3">
+The String literal "X-API-KEY" appears 7 times in this file; the first occurrence is on line 68
+</violation>
+</file>
+<file name="study-mate/src/main/java/com/studymate/service/MatchingService.java">
+<violation beginline="61" endline="61" begincolumn="30" endcolumn="54" rule="UseConcurrentHashMap" ruleset="Multithreading" package="com.studymate.service" class="MatchingService" method="getScores" variable="scores" externalInfoUrl="https://docs.pmd-code.org/pmd-doc-7.17.0/pmd_rules_java_multithreading.html#useconcurrenthashmap" priority="3">
+If you run in Java5 or newer and have concurrent access, you should use the ConcurrentHashMap implementation
+</violation>
+<violation beginline="108" endline="108" begincolumn="55" endcolumn="56" rule="AvoidLiteralsInIfCondition" ruleset="Error Prone" package="com.studymate.service" class="MatchingService" method="getSizeScore" externalInfoUrl="https://docs.pmd-code.org/pmd-doc-7.17.0/pmd_rules_java_errorprone.html#avoidliteralsinifcondition" priority="3">
+Avoid using literals such as 1 in if statements
+</violation>
+<violation beginline="182" endline="182" begincolumn="27" endcolumn="30" rule="AvoidLiteralsInIfCondition" ruleset="Error Prone" package="com.studymate.service" class="MatchingService" method="getTimeScore" externalInfoUrl="https://docs.pmd-code.org/pmd-doc-7.17.0/pmd_rules_java_errorprone.html#avoidliteralsinifcondition" priority="3">
+Avoid using literals such as 120 in if statements
+</violation>
+<violation beginline="185" endline="185" begincolumn="27" endcolumn="29" rule="AvoidLiteralsInIfCondition" ruleset="Error Prone" package="com.studymate.service" class="MatchingService" method="getTimeScore" externalInfoUrl="https://docs.pmd-code.org/pmd-doc-7.17.0/pmd_rules_java_errorprone.html#avoidliteralsinifcondition" priority="3">
+Avoid using literals such as 60 in if statements
+</violation>
+</file>
+</pmd>

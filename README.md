@@ -577,8 +577,8 @@ Failsafe too. The recorded PostgreSQL run is in
 
 ### Test Coverage
 - **Tool:** JaCoCo (`jacoco-maven-plugin` 0.8.14), configured in `study-mate/pom.xml`; the report is generated during `./mvnw verify`.
-- **Result:** **91.01% branch coverage (162 of 178 branches)** over all main code, above the 55% target for this iteration (and the 80% target for the next one).
-- **Checked-in reports:** [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml) and [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
+- **Final T4 result:** **98.29% branch coverage (230 of 234 branches)** across the application, above the 80% requirement.
+- **Reports:** [HTML](reports/final-t4/jacoco/index.html), [XML](reports/final-t4/jacoco/jacoco.xml), and [CSV](reports/final-t4/jacoco/jacoco.csv).
 
 ### Bugs found by the tests and fixed
 - `POST /api/join` had two `@RequestBody` parameters and failed over real HTTP; it now takes a `JoinGroupRequest`.
@@ -967,7 +967,7 @@ WHERE g.group_id = 11;
 - **Tool:** Checkstyle, via `maven-checkstyle-plugin` 3.6.0 (Checkstyle 9.3).
 - **Ruleset:** the bundled **`google_checks.xml`** (Google Java Style).
 - **Configuration:** `study-mate/pom.xml`. It checks both `src/main` and `src/test` (`includeTestSourceDirectory=true`) and counts every Google-style warning as a violation (`violationSeverity=warning`), so `./mvnw verify` fails unless the whole codebase is clean.
-- **Latest report:** [reports/checkstyle-report.txt](reports/checkstyle-report.txt) (summary) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml) (full output). **Result: 0 violations across all 35 Java files.**
+- **Final T4 result:** **0 violations across 46 Java files**. See the [summary](reports/final-t4/checkstyle-report.txt) and [Checkstyle XML](reports/final-t4/checkstyle-result.xml).
 - Code was formatted with google-java-format (via `com.spotify.fmt:fmt-maven-plugin`, which is not part of the build). To reformat after editing:
   ```bash
   ./mvnw com.spotify.fmt:fmt-maven-plugin:2.25:format
@@ -982,7 +982,9 @@ WHERE g.group_id = 11;
 
 ### Static Analysis
 - **Tool:** PMD 7.17.0 (`maven-pmd-plugin` 3.28.0), default ruleset, run during `./mvnw verify`.
-- **T4 pre-fix evidence:** [Static analysis report](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). Codex's source review found SA-01 through SA-05. The report records the rules, commands, prompt, revision, and proposed fixes. The team will produce an after report once the fixes land.
+- **T4 pre-fix evidence:** [Static analysis report](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). Codex's source review found SA-01 through SA-05. The report records the rules, commands, prompt, revision, and proposed fixes. The original reports are retained.
+- **Final T4 results:** Default PMD reported zero violations with the [bundled 42-rule Java ruleset](reports/static-analysis-t4/pmd-default-ruleset.xml). Broader PMD (Java Error Prone and Multithreading) reported four style warnings and one advisory on a method-local map. SpotBugs 4.9.8 reported zero findings with default detectors, Max effort and Low threshold. No project-level disabled checks or filters were applied.
+- **Follow-up evidence:** [PMD XML](reports/final-t4/pmd.xml), [PMD HTML](reports/final-t4/pmd.html), [broader PMD](reports/static-analysis-t4/after/pmd-broader.xml), [SpotBugs](reports/static-analysis-t4/after/spotbugs.xml), and the [Codex source review](reports/static-analysis-t4/after/review.txt). SA-01 and SA-04 are fixed, SA-02 is partially fixed, and SA-03 and SA-05 remain unresolved.
 
 ---
 
@@ -1197,7 +1199,7 @@ AI-assisted code and tests are marked with inline attribution comments.
 - “Verify boundary values and database persistence.”
 - “Perform static analysis to identify potential correctness issues.”
 
-**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [measured usage report](reports/static-analysis-t4/codex-usage.txt) records the local session totals separately.
+**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [final measured usage checkpoint](reports/final-t4/codex-usage.txt) records **20,461,859 StudyMate** and **3,413,224 PrepPal** processed tokens, including the measurable final verification work. The [earlier measurement](reports/static-analysis-t4/codex-usage.txt) is preserved.
 
 ### Study Preference component (Ugorji Benjamin Barrah)
 
@@ -1237,7 +1239,9 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 
 ## 13. Final Verification
 
-See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the latest PostgreSQL-profile run and before/after reports.
+The [final whole-service verification](reports/final-t4/verification.txt) ran `./mvnw -B -Ppostgres-api clean verify` against disposable PostgreSQL 17.2. It passed **540 Surefire tests and 56 PostgreSQL Failsafe tests**, with zero failures, errors, or skips.
+
+Verified source commit: `0fddba1552c2f3ff2d28acfa39eeadfcba48c96d`. The analyzed `study-mate` tree is `cf7cc326e6c3614ba008cdf3df87383750c790dd`. Compare that tree with the release tag after the report-only commit lands. The [earlier RegisterStudent verification](reports/register-student-t4/verification.txt) remains available.
 
 Iteration 1 project-wide record, run from `study-mate/` with every component merged:
 

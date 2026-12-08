@@ -1,0 +1,63 @@
+StudyMate final T4 static analysis — December 7, 2026 (America/New_York)
+Source commit: 0fddba1552c2f3ff2d28acfa39eeadfcba48c96d
+Service tree: cf7cc326e6c3614ba008cdf3df87383750c790dd
+Baseline: ../before.txt and original sibling PMD/SpotBugs reports.
+This is a differential source review. Runtime test results are reported separately.
+
+Tools and reproduction
+- PMD 7.17.0, Maven PMD plugin 3.28.0. Bundled 42-rule default Java ruleset.
+  ./mvnw -B -Ppostgres-api clean verify ran pmd:check over production code: 0 violations.
+  Standalone equivalent for the static gate: ./mvnw -B compile pmd:check.
+- Broader PMD, same version. Temporary copy of the POM with
+  /category/java/errorprone.xml and /category/java/multithreading.xml in rulesets.
+  ./mvnw -B -f <temporary-pom> compile pmd:pmd
+  Five reports: one AvoidDuplicateLiterals and three AvoidLiteralsInIfCondition
+  style warnings, and one UseConcurrentHashMap advisory on a method-local map.
+- SpotBugs 4.9.8, Maven plugin 4.9.8.1, default detectors, Max effort, Low threshold.
+  After compile: ./mvnw -B com.github.spotbugs:spotbugs-maven-plugin:4.9.8.1:spotbugs
+    -Dspotbugs.effort=Max -Dspotbugs.threshold=Low
+  Zero findings, analysis errors, and missing classes. The run used an equivalent
+  temporary POM for build-output isolation. No detector filters or local PMD
+  rule suppressions were applied. XML paths were normalized.
+- OpenAI Codex (Codex Desktop). Review prompt: “Apply the Phase 6 review criteria
+  to the final StudyMate source without executing it. Recheck SA-01 through SA-05
+  for null handling, incorrect conditions, concurrency, resources, exceptions,
+  and inconsistent state. Identify fixes and remaining paths with source evidence.
+  Keep integration-test discoveries and mechanical warnings separate.”
+  Criteria: trace request binding, repository preconditions, domain and persistence
+  invariants, and concurrent read/modify/write boundaries. Source locations below
+  refer to src/main/java/com/studymate at the recorded commit.
+
+SA-01 — FIXED (Hyunwoo Kang, Join).
+controller/ApiController.java:272–286 rejects a null body or either null ID with
+400 before either findById. ApiControllerTest includes missing-ID regressions.
+
+SA-02 — PARTIALLY FIXED (Hyunwoo Kang, Join; Ziyue Fang, Leave).
+service/StudyGroupService.java:242–255 reserves a seat via the guarded repository
+UPDATE and rereads the group inside the transaction. ConcurrentJoinApiTests
+covers overlapping joins. Leave still accepts the earlier controller snapshot
+(controller/ApiController.java:344–360; StudyGroupService.java:271–282) and saves
+without a shared lock or version check. Join/leave and leave/leave updates can
+still overwrite one another. Use the same locked read/decision/write boundary
+for leave and add overlap regressions.
+
+SA-03 — UNRESOLVED (Ugorji Benjamin Barrah, Preferences; Hyunwoo Kang, Matching).
+service/PreferenceService.java:88–91,119–123,161–184 validates other values but
+copies availableTimes directly. service/MatchingService.java:151–169 handles
+null lists, but still dereferences null elements or missing slot times. Validate
+each time slot on writes and guard matching against malformed legacy entries.
+
+SA-04 — FIXED (Hyunwoo Kang, Find).
+service/MatchingService.java:65,85–87 now excludes any group whose stored
+member-list size is at least maxMembers. MatchingServiceTest covers capacity
+partitions.
+
+SA-05 — UNRESOLVED (Hyunwoo Kim, Create Study Group).
+service/StudyGroupService.java:64–75,124–154 still accepts arbitrarily long
+nonblank group name, course, and study-style entries before saving. The storage
+limit can still turn an overlong input into a database error. Confirm actual
+column sizes and validate against those limits through the existing 400 path.
+
+Disposition: 2 fixed, 1 partially fixed, 2 unresolved. The original pre-fix
+reports remain intact. The Registration race and overflow fixes were originally
+discovered by integration tests and are outside SA-01 through SA-05.

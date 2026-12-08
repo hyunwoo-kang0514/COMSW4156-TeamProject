@@ -1,0 +1,44 @@
+StudyMate final T4 verification — December 7, 2026 (America/New_York)
+Verified source commit: 0fddba1552c2f3ff2d28acfa39eeadfcba48c96d
+Verified study-mate tree: cf7cc326e6c3614ba008cdf3df87383750c790dd
+Runtime: Java 21.0.6 (Java 17 compilation target), disposable PostgreSQL 17.2.
+Command (from study-mate): ./mvnw -B -Ppostgres-api clean verify
+Set POSTGRES_TEST_URL, POSTGRES_TEST_USERNAME and POSTGRES_TEST_PASSWORD for an isolated
+database. The profile creates a disposable schema. No production settings are needed.
+
+BUILD SUCCESS
+Surefire: 540 tests, 0 failures, 0 errors, 0 skipped.
+Failsafe (PostgreSQL): 56 tests, 0 failures, 0 errors, 0 skipped.
+JaCoCo 0.8.14 whole-application branch coverage: 230/234 (98.29%).
+Checkstyle 9.3 (Maven plugin 3.6.0, google_checks.xml): 0 violations across 46 files.
+PMD 7.17.0 (Maven plugin 3.28.0, bundled default Java ruleset): 0 violations.
+Checkstyle includes production and tests. PMD default scope is production sources.
+No project-level rule suppressions or disabled checks were found.
+
+Actual JaCoCo HTML/XML/CSV and Checkstyle/PMD XML are stored beside this report.
+Per-suite counts below come from the generated Surefire and Failsafe XML. Raw
+test stdout and environment properties are excluded from this report.
+
+Surefire suites
+  com.studymate.FindJoinIntegrationTest: 19 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.LeaveGroupIntegrationTest: 25 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.PreferenceIntegrationTest: 53 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.RegisterStudentIntegrationTest: 44 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.StudyMateApplicationTests: 1 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.api.ConcurrentJoinApiTests: 2 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.api.LiveStudyMateApiTests: 39 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.controller.ApiControllerTest: 30 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.controller.LeaveStudyGroupControllerTest: 17 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.controller.PreferenceControllerTest: 11 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.controller.StudyGroupCreationApiTests: 22 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.request.CreateStudyGroupRequestTests: 17 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.LeaveGroupServiceTest: 28 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.MatchingServiceTest: 48 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.PreferenceServiceTest: 80 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.StudentServiceTest: 33 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.StudyGroupCreationTests: 43 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.StudyGroupServiceTest: 22 tests, 0 failures, 0 errors, 0 skipped
+  com.studymate.service.StudyMateApiServiceTest: 1 tests, 0 failures, 0 errors, 0 skipped
+
+Failsafe suites
+  com.studymate.api.PostgresStudyMateApiIt: 56 tests, 0 failures, 0 errors, 0 skipped
