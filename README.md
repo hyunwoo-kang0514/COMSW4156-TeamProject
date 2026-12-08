@@ -18,58 +18,125 @@ Task tracking: see [Section 11](#11-project-management).
 
 ---
 
-## Run the hosted StudyMate API
+## Use the hosted StudyMate API
 
-StudyMate runs on Google Cloud Run. You can try the hosted API from Cloud Shell without cloning the repository, installing Java, or setting up a database.
+StudyMate runs public on Google Cloud Run and stores its data in PostgreSQL on Cloud SQL. This instruction is assuming that the service is runnning healthy on the gcp server. 
 
-### 1. Sign in with your Columbia email
+### 1. Check the service
 
-Brian is the Google Cloud project owner. Each teammate has already been added to the project using their Columbia email address.
-
-Sign in with your Columbia account to open the [StudyMate Google Cloud project](https://console.cloud.google.com/home/dashboard?project=project-8f4a59fe-6de2-48eb-aa0).
-
-### 2. Call the health endpoint
-
-Click **Activate Cloud Shell** (`>_`) in the top-right corner of the console. Run these commands in the terminal:
+Open the [health endpoint](https://studymate-api-1049323201647.us-east1.run.app/api/health) in a browser, or run the following in a terminal:
 
 ```bash
 export STUDYMATE_URL="https://studymate-api-1049323201647.us-east1.run.app"
-
-curl -i \
-  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
-  "$STUDYMATE_URL/api/health"
+curl -i "$STUDYMATE_URL/api/health"
 ```
 
-Expect HTTP `200` and the message `StudyMate API is running`. The authorization header identifies your Google account to Cloud Run. Opening the service URL directly in a browser can return `403 Forbidden` because the browser does not send that header.
+Expect HTTP `200` and the message `StudyMate API is running`. Use `/api/health` for the demo link.
 
-### 3. Register a test student
+### 2. Example: Registering a student
 
-Run this in the same Cloud Shell terminal. It creates a fictional student in the shared database and uses a timestamp to generate a fresh student ID.
+Create a fictional student in the shared database.
 
 ```bash
 STUDENT_ID="demo-$(date +%s)"
-
-curl -i \
-  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
-  -H "Content-Type: application/json" \
-  -d "{\"studentId\":\"$STUDENT_ID\",\"name\":\"Demo Student\",\"email\":\"$STUDENT_ID@example.com\",\"school\":\"Columbia\",\"major\":\"Computer Science\",\"year\":1}" \
-  "$STUDYMATE_URL/api/students"
+curl -i "$STUDYMATE_URL/api/students" \
+  -H 'Content-Type: application/json' \
+  --data "{
+    \"studentId\": \"$STUDENT_ID\",
+    \"name\": \"Demo Student\",
+    \"email\": \"$STUDENT_ID@example.com\",
+    \"school\": \"Columbia\",
+    \"major\": \"Computer Science\",
+    \"year\": 1
+  }"
 ```
 
-Expect HTTP `201 Created` and a JSON response containing the student's numeric `id` and `apiKey`. Keep the key private. For protected endpoints such as `POST /api/groups`, send both the Google `Authorization` header and `X-API-KEY: <your student apiKey>`. Cloud Run checks the first header, and StudyMate checks the second. See the [example API requests](study-mate/demo/demo.http) for request bodies.
+Expect HTTP `201 Created`. Save the numeric `id` and the `apiKey` from the response. Each client should keep its own registration details and keep the key private.
 
-### Optional — open the health endpoint in a browser
+### 3. Call a protected endpoint
 
-Start an authenticated proxy in Cloud Shell:
+To create a group, replace `YOUR_STUDYMATE_API_KEY` and the sample numeric ID `123` with the values returned in step 2.
 
 ```bash
-gcloud run services proxy studymate-api \
-  --project=project-8f4a59fe-6de2-48eb-aa0 \
-  --region=us-east1 \
-  --port=8080
+curl -i "$STUDYMATE_URL/api/groups" \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-KEY: YOUR_STUDYMATE_API_KEY' \
+  --data '{
+    "creatorStudentId": 123,
+    "name": "Thursday Algorithms",
+    "course": "COMS4156",
+    "maxMembers": 4,
+    "meetingMode": "ONLINE",
+    "studyStyles": ["DISCUSSION"],
+    "schedules": [
+      {"day": "THURSDAY", "startTime": "14:00", "endTime": "16:00"}
+    ]
+  }'
 ```
 
-Leave the command running. Select **Web Preview → Preview on port 8080**, then append `/api/health` to the preview URL. StudyMate serves its health message at `/api/health` and has no homepage at `/`. Press **Ctrl+C** in Cloud Shell when you are done.
+Expect HTTP `200` and a saved group with a `groupId`. See the [API reference](#3-api-reference) for the remaining endpoints.
+
+## Redeploy StudyMate to Cloud Run
+
+Following is instruction of how to update the gcp run (so intended for server-side). These steps update the existing `studymate-api` service and reuse its Cloud SQL database. Use an account with permission to deploy from source and use the runtime service account.
+
+### 1. Select the release code
+
+In Google Cloud Shell, start with a fresh checkout. For a graded release, replace `origin/main` below with the exact Git commit the team approved.
+
+```bash
+git clone https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject.git
+cd COMSW4156-TeamProject
+git switch --detach origin/main
+git rev-parse HEAD
+cd study-mate
+```
+
+Record the printed Git SHA. Run the remaining commands in this same terminal from `study-mate/`, the folder containing `pom.xml`.
+
+### 2. Set the database connection details
+
+```bash
+PROJECT_ID="project-8f4a59fe-6de2-48eb-aa0"
+REGION="us-east1"
+SERVICE="studymate-api"
+INSTANCE="$PROJECT_ID:$REGION:free-trial-first-project"
+DB_URL="jdbc:postgresql:///studymate?cloudSqlInstance=$INSTANCE&socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlRefreshStrategy=lazy"
+```
+
+The runtime account `studymate-run` needs Cloud SQL Client access and permission to read the password secret. Cloud Run supplies the password for PostgreSQL user `studymate_app` from version 1 of `studymate-db-password` in Secret Manager. Keep database passwords and student API keys out of Git.
+
+### 3. Deploy from source
+
+```bash
+gcloud run deploy "$SERVICE" \
+  --project="$PROJECT_ID" \
+  --region="$REGION" \
+  --source=. \
+  --set-build-env-vars=GOOGLE_RUNTIME_VERSION=17 \
+  --service-account="studymate-run@$PROJECT_ID.iam.gserviceaccount.com" \
+  --set-env-vars="DB_URL=$DB_URL,DB_USERNAME=studymate_app,SPRING_JPA_SHOW_SQL=false,SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=5" \
+  --set-secrets="DB_PASSWORD=studymate-db-password:1" \
+  --memory=1Gi \
+  --min-instances=0 \
+  --max-instances=2 \
+  --no-invoker-iam-check
+```
+
+Cloud Build builds the Java app, and Cloud Run deploys a new revision. The last flag keeps the API publicly reachable. StudyMate still checks `X-API-KEY` on its protected endpoints.
+
+### 4. Verify and record the release
+
+```bash
+curl -i https://studymate-api-1049323201647.us-east1.run.app/api/health
+
+gcloud run services describe "$SERVICE" \
+  --project="$PROJECT_ID" \
+  --region="$REGION" \
+  --format='yaml(status.latestReadyRevisionName,status.traffic)'
+```
+
+Confirm the health check returns HTTP `200` without a Google token and the new revision serves 100% of traffic. Record its revision name alongside the Git SHA from step 1. Run the client end-to-end checks against this URL to verify database-backed operations for the final demo.
 
 ## 0. Requirements and Local Environment
 
@@ -430,51 +497,6 @@ Fails if any test fails, if Checkstyle finds a single violation, or if PMD finds
 
 ## 6. Testing
 
-### Create Study Group testing
-
-#### Unit partitions
-
-The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCreationTests.java) call `createStudyGroup()` with shared fixtures. B marks a boundary value. Cases that share a parameterized test use the input in the fourth column to identify the individual invocation.
-
-| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
-|---|---|---|---|---|---|
-| G-U01 | Missing request | Invalid | `null` | Reject before lookup or save | `rejectsNullRequestWithoutLookingUpStudentOrSaving` |
-| G-U02 | Missing or nonpositive creator ID | Invalid | `null`, −1, 0 (B) | Reject before lookup or save | `rejectsMissingOrNonpositiveCreatorId` |
-| G-U03 | Unknown creator | Invalid | ID 7 with no matching record | Report missing student and skip save | `rejectsUnknownCreatorWithoutSaving` |
-| G-U04 | Incomplete creator profile | Invalid | Blank school or null student identifier | Reject and skip save | `rejectsCreatorWithoutRequiredProfileInformation` |
-| G-U05 | Missing name or course | Invalid | Null or blank text | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U06 | Missing or undersized capacity | Invalid | Null or 1 (B: below minimum) | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U07 | Minimum capacity | Valid | 2 (B) | Save group with capacity 2 | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
-| G-U08 | Supported meeting mode | Valid | ONLINE, IN_PERSON, HYBRID with surrounding spaces; capacity 4 | Trim text, save group with creator as first member and recruiting open | `createsGroupWithServerDefaultsAndReturnsRepositoryResult` |
-| G-U09 | Unsupported or missing mode | Invalid | Null, blank, ANY | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U10 | Missing or incomplete schedule | Invalid | Null or empty list (B: zero slots), null slot, missing day/start/end | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U11 | Nonpositive slot duration | Invalid | 14:00–14:00 (B), 16:00–14:00 | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U12 | Same-day overlap | Invalid | Partial overlap in either direction, containing interval, identical slots | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U13 | Compatible time slots | Valid | Monday slots touch at 16:00 (B); Tuesday repeats Monday's hours | Retain all three slots | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
-| G-U14 | Invalid study styles | Invalid | Null or empty list, null or blank entry, duplicate after trimming | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U15 | Mutable request data | Valid | Edit original schedule and clear both input lists after creation | Group retains original schedules and styles | `savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest` |
-| G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
-| G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
-| G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
-
-#### API partitions for `POST /api/groups`
-
-G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/studymate/controller/StudyGroupCreationApiTests.java). The [live HTTP tests](study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java) check persistence and read-back. G-A11 uses [MockMvc and H2](study-mate/src/test/java/com/studymate/FindJoinIntegrationTest.java) to exercise the controller, services, and repositories together.
-
-| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
-|---|---|---|---|---|---|
-| G-A01 | Valid authenticated request | Valid | Registered key, existing creator, complete group | 200 with saved group | `bindsJsonCallsServiceAndReturnsSavedGroup` |
-| G-A02 | Missing key | Invalid | Header omitted | 401; skip creation | `rejectsMissingKeyBeforeCallingService` |
-| G-A03 | Blank key | Invalid | Empty string or one space | 401; skip creation | `rejectsBlankKeyBeforeCallingValidator` |
-| G-A04 | Unknown key | Invalid | `invalid-key` | 401; skip creation | `rejectsKeyWhenValidatorReturnsFalse` |
-| G-A05 | Unknown creator | Invalid | Valid key; creator lookup fails | 404 with error | `mapsMissingStudentToNotFound` |
-| G-A06 | Invalid group fields | Invalid | Service reports capacity below minimum | 400 with validation error | `mapsInvalidGroupToBadRequest` |
-| G-A07 | Unreadable body | Invalid | Empty body, invalid JSON, array, bad ID/day/time | 400 before creation | `rejectsMissingOrMalformedJsonBeforeCallingService` |
-| G-A08 | Unexpected JSON field | Invalid | Server-owned field or misspelling such as `studySytles` | 400 before creation | `rejectsForbiddenOrMisspelledJsonFields` |
-| G-A09 | Unsupported media type | Invalid | `text/plain` | 415 before creation | `rejectsUnsupportedContentType` |
-| G-A10 | Read after creation | Valid | Create group, then find with matching preference | Find response includes created group | `createdGroupIsReturnedByMatchingEndpoint` |
-| G-A11 | Two clients share persisted group data | Valid | Owner creates; second student with a distinct API key searches | 200; returned group ID equals the ID from creation | `findReturnsGroupCreatedThroughApi` |
-
 ### Unit Testing
 - **Frameworks:** JUnit 5 (Jupiter) as the test framework and runner (through Maven Surefire), Mockito for test doubles (`@Mock`/`@InjectMocks` with `MockitoExtension`), AssertJ for fluent assertions, and Spring MockMvc for in-memory HTTP tests of the controller. All come in through `spring-boot-starter-webmvc-test` and `spring-boot-starter-data-jpa-test` in `study-mate/pom.xml`.
 - **Configuration:** `study-mate/pom.xml` (dependencies, Surefire, JaCoCo), `study-mate/src/test/resources/application.properties` (H2 test datasource), and `study-mate/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker` (selects Mockito's subclass mock maker so no JVM agent is needed).
@@ -566,6 +588,52 @@ Failsafe too. The recorded PostgreSQL run is in
 - `POST /api/` crashed on every call (Hibernate could not save a `@MapsId` entity with a preset id); the service now attaches the student and saves a managed entity.
 - Missing students or preferences on `POST /api/`, `PUT /api/{id}`, and `GET /api/{id}` returned `500`; they now return `404`.
 - The local H2 seed did not advance the id counters, so registering a student or creating a group on the demo database failed with a primary-key error; the seed now restarts the counters.
+
+### Create Study Group testing (Iteration 2)
+
+#### Unit partitions
+
+The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCreationTests.java) call `createStudyGroup()` with shared fixtures. B marks a boundary value. Cases that share a parameterized test use the input in the fourth column to identify the individual invocation.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| G-U01 | Missing request | Invalid | `null` | Reject before lookup or save | `rejectsNullRequestWithoutLookingUpStudentOrSaving` |
+| G-U02 | Missing or nonpositive creator ID | Invalid | `null`, −1, 0 (B) | Reject before lookup or save | `rejectsMissingOrNonpositiveCreatorId` |
+| G-U03 | Unknown creator | Invalid | ID 7 with no matching record | Report missing student and skip save | `rejectsUnknownCreatorWithoutSaving` |
+| G-U04 | Incomplete creator profile | Invalid | Blank school or null student identifier | Reject and skip save | `rejectsCreatorWithoutRequiredProfileInformation` |
+| G-U05 | Missing name or course | Invalid | Null or blank text | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U06 | Missing or undersized capacity | Invalid | Null or 1 (B: below minimum) | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U07 | Minimum capacity | Valid | 2 (B) | Save group with capacity 2 | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
+| G-U08 | Supported meeting mode | Valid | ONLINE, IN_PERSON, HYBRID with surrounding spaces; capacity 4 | Trim text, save group with creator as first member and recruiting open | `createsGroupWithServerDefaultsAndReturnsRepositoryResult` |
+| G-U09 | Unsupported or missing mode | Invalid | Null, blank, ANY | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U10 | Missing or incomplete schedule | Invalid | Null or empty list (B: zero slots), null slot, missing day/start/end | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U11 | Nonpositive slot duration | Invalid | 14:00–14:00 (B), 16:00–14:00 | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U12 | Same-day overlap | Invalid | Partial overlap in either direction, containing interval, identical slots | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U13 | Compatible time slots | Valid | Monday slots touch at 16:00 (B); Tuesday repeats Monday's hours | Retain all three slots | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
+| G-U14 | Invalid study styles | Invalid | Null or empty list, null or blank entry, duplicate after trimming | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U15 | Mutable request data | Valid | Edit original schedule and clear both input lists after creation | Group retains original schedules and styles | `savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest` |
+| G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
+| G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
+| G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
+| G-U19 | Registered creator at or just above the minimum positive ID | Valid | 1 (B: minimum), 2 (B: one above) | Save group with the creator as its first member | `acceptsRegisteredCreatorAtPositiveIdBoundary` |
+
+#### API partitions for `POST /api/groups`
+
+G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/studymate/controller/StudyGroupCreationApiTests.java). The [live HTTP tests](study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java) check persistence and read-back. G-A11 uses [MockMvc and H2](study-mate/src/test/java/com/studymate/FindJoinIntegrationTest.java) to exercise the controller, services, and repositories together.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| G-A01 | Valid authenticated request | Valid | Registered key, existing creator, complete group | 200 with saved group | `bindsJsonCallsServiceAndReturnsSavedGroup` |
+| G-A02 | Missing key | Invalid | Header omitted | 401; skip creation | `rejectsMissingKeyBeforeCallingService` |
+| G-A03 | Blank key | Invalid | Empty string or one space | 401; skip creation | `rejectsBlankKeyBeforeCallingValidator` |
+| G-A04 | Unknown key | Invalid | `invalid-key` | 401; skip creation | `rejectsKeyWhenValidatorReturnsFalse` |
+| G-A05 | Unknown creator | Invalid | Valid key; creator lookup fails | 404 with error | `mapsMissingStudentToNotFound` |
+| G-A06 | Invalid group fields | Invalid | Service reports capacity below minimum | 400 with validation error | `mapsInvalidGroupToBadRequest` |
+| G-A07 | Unreadable body | Invalid | Empty body, invalid JSON, array, bad ID/day/time | 400 before creation | `rejectsMissingOrMalformedJsonBeforeCallingService` |
+| G-A08 | Unexpected JSON field | Invalid | Server-owned field or misspelling such as `studySytles` | 400 before creation | `rejectsForbiddenOrMisspelledJsonFields` |
+| G-A09 | Unsupported media type | Invalid | `text/plain` | 415 before creation | `rejectsUnsupportedContentType` |
+| G-A10 | Read after creation | Valid | Create group, then find with matching preference | Find response includes created group | `createdGroupIsReturnedByMatchingEndpoint` |
+| G-A11 | Two clients share persisted group data | Valid | Owner creates; second student with a distinct API key searches | 200; returned group ID equals the ID from creation | `findReturnsGroupCreatedThroughApi` |
 
 ### Leave Study Group testing (Iteration 2)
 
@@ -863,6 +931,37 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 
 ---
 
+### Deployed API verification (Cloud Run and Cloud SQL)
+
+From the repository root, run the [GCP verification script](study-mate/scripts/verify-gcp-api.py) with Python 3:
+
+```bash
+python3 study-mate/scripts/verify-gcp-api.py
+```
+
+The script calls the [public deployment](https://studymate-api-1049323201647.us-east1.run.app/api/health) from outside GCP. Each run creates three fictional students, one preference, and one group in the hosted database under a unique course name. These records remain after the run. The test keeps student keys in memory and exits with an error if an expected status or membership check fails.
+
+**Recorded run, December 7, 2026.** All 17 requests completed with the expected status. Course `GCP-164c76814521`, group ID `11`, searching student database ID `28`.
+
+| Operation | Expected | Observed |
+|---|---|---|
+| Check health and register owner, member, and visitor | 200; three 201 responses with distinct keys | Passed |
+| Create with capacity 1, then with capacity 2 | 400; then 200 with only the owner in the group | Passed |
+| Find using an invalid key, an unknown ID, and a student without preferences | 401, 404, 400 respectively | Passed |
+| Save the member’s matching preference, then find the owner’s group | 201; then 200 with group 11 and one member | Passed |
+| Join with an invalid key, join with the member’s key, then repeat | 401; then 200 twice, with exactly the owner and member both times | Passed |
+| Attempt to join the full group as the visitor | 400 | Passed |
+| Leave as the member, then find again in a separate request | 200 twice; both responses show only the owner | Passed |
+
+The recorded read-back used the deployed API. For an independent database check, open the `studymate` database in Cloud SQL Studio and run the query below, substituting the group ID printed by a fresh run. Expect one row with `num_members = 1` and the test owner's student identifier. This SQL check was not executed in the recorded run.
+
+```sql
+SELECT g.group_id, g.num_members, m.member_ids
+FROM study_group AS g
+LEFT JOIN study_group_member_ids AS m ON m.study_group_group_id = g.group_id
+WHERE g.group_id = 11;
+```
+
 ## 8. Style Checking + Self-Documenting Code
 
 - **Tool:** Checkstyle, via `maven-checkstyle-plugin` 3.6.0 (Checkstyle 9.3).
@@ -1051,6 +1150,7 @@ OpenAI Codex also helped organize the create-group tests into nested suites, add
 - `api/PostgresStudyMateApiIt.java`, PostgreSQL test configuration, and Maven/CI settings for running API tests against PostgreSQL.
 - README documentation covering endpoint inputs, outputs, status codes, side effects, example requests, and test instructions.
 
+
 **Representative example prompts:**
 
 - “Create a request class for study-group creation. Accept the group name, course, capacity, schedules, study styles, meeting mode, and creator ID. Reject server-controlled fields.”
@@ -1060,6 +1160,25 @@ OpenAI Codex also helped organize the create-group tests into nested suites, add
 - “Document the endpoint’s inputs, outputs, errors, side effects, and example usage in the README.”
 
 **Illustrative token usage:** 100,000-200,000 tokens. 
+
+### Iteration 2 (Hyunwoo Kim)
+
+
+**What Codex helped implement and verify**
+
+- Organized the create-group service and controller tests into JUnit `@Nested` suites. Added a test for group capacity `3`, one above the minimum, and a parameterized test for registered creator IDs `1` and `2`.
+- Added a distinct-API-key assertion to the existing two-student test in `FindJoinIntegrationTest.java`. 
+- Documented 19 unit partitions and 11 API partitions for `POST /api/groups` in the README. 
+- Added the Cloud SQL PostgreSQL connector to `pom.xml` and configured `application.properties` to use Cloud Run’s assigned port. Documented how to call the public API, redeploy the service, and supply the database password through Secret Manager.
+- Wrote and ran `study-mate/scripts/verify-gcp-api.py` against the deployed service. This is a literal translation of our preexisting supabase tests to gcp version
+
+**Representative prompts from this iteration**
+
+- “Implement these tests into nested suites and update the tables accordingly.”
+- “Give me an example of a README structure for public access and redeployment”
+- “CAn you suggest an equivalent test version of this (supabase db) for our new gcp endpoint (including the tests) ?”
+
+**Token usage:** 100,000-200,000 tokens
 
 ### Register Student component (Kevin Chuang)
 
