@@ -215,6 +215,45 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isBadRequest());
     }
 
+    /**
+     * F2 boundaries: ids 0 and -1 are below the smallest generated id (1), so no student is found.
+     * AI-generated (Claude Code), reviewed by Hyunwoo Kang.
+     */
+    @Test
+    void findWithNonPositiveStudentIdReturnsNotFound() throws Exception {
+      TestStudent caller = register();
+      for (String id : new String[] {"0", "-1"}) {
+        mockMvc
+            .perform(
+                get("/api/find").header("X-API-KEY", caller.apiKey()).param("studentId", id))
+            .andExpect(status().isNotFound());
+      }
+    }
+
+    /**
+     * F8 (two clients): client B cannot read client A's matches with its own valid key, while A
+     * still can. AI-generated (Claude Code), reviewed by Hyunwoo Kang.
+     */
+    @Test
+    void findForAnotherStudentReturnsForbidden() throws Exception {
+      TestStudent owner = register();
+      TestStudent other = register();
+      savePreference(owner, "IT-FIND-403", 3);
+
+      mockMvc
+          .perform(
+              get("/api/find")
+                  .header("X-API-KEY", other.apiKey())
+                  .param("studentId", String.valueOf(owner.id())))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(
+              get("/api/find")
+                  .header("X-API-KEY", owner.apiKey())
+                  .param("studentId", String.valueOf(owner.id())))
+          .andExpect(status().isOk());
+    }
+
 
   }
 
@@ -337,11 +376,11 @@ public class FindJoinIntegrationTest {
       TestStudent seeker2 = register();
       String request = joinBody(seeker2, groupId);
 
-      // Make the fulled group
+      // Make the fulled group (seeker2 joins with its own key)
       mockMvc
           .perform(
               post("/api/join")
-                  .header("X-API-KEY", seeker.apiKey())
+                  .header("X-API-KEY", seeker2.apiKey())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(request))
           .andExpect(status().isOk())
@@ -361,9 +400,85 @@ public class FindJoinIntegrationTest {
 
     }
 
+    /**
+     * J7 (two clients): client B cannot add client A's student to a group; the group is
+     * unchanged, and A can still join with its own key. AI-generated (Claude Code), reviewed by
+     * Hyunwoo Kang.
+     */
+    @Test
+    void joinWithAnotherStudentsKeyReturnsForbidden() throws Exception {
+      mockMvc
+          .perform(
+              post("/api/join")
+                  .header("X-API-KEY", groupOwner.apiKey())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request))
+          .andExpect(status().isForbidden());
 
+      mockMvc
+          .perform(
+              post("/api/join")
+                  .header("X-API-KEY", seeker.apiKey())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.numMembers").value(2));
+    }
 
+    /**
+     * J2/J3 boundaries: ids 0 and -1 never exist, so the lookup fails -> 400. AI-generated
+     * (Claude Code), reviewed by Hyunwoo Kang.
+     */
+    @Test
+    void joinWithNonPositiveIdsReturnsBadRequest() throws Exception {
+      for (String id : new String[] {"0", "-1"}) {
+        String badStudent = "{\"studentId\":" + id + ",\"groupId\":" + groupId + "}";
+        String badGroup = "{\"studentId\":" + seeker.id() + ",\"groupId\":" + id + "}";
+        for (String body : new String[] {badStudent, badGroup}) {
+          mockMvc
+              .perform(
+                  post("/api/join")
+                      .header("X-API-KEY", seeker.apiKey())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(body))
+              .andExpect(status().isBadRequest());
+        }
+      }
+    }
 
+    /**
+     * J5 boundary: a group of max 3 with 2 members takes exactly one more (at max), then rejects
+     * the next (above max). AI-generated (Claude Code), reviewed by Hyunwoo Kang.
+     */
+    @Test
+    void joinFillsLastSeatThenRejects() throws Exception {
+      TestStudent third = register();
+      mockMvc
+          .perform(
+              post("/api/join")
+                  .header("X-API-KEY", seeker.apiKey())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.numMembers").value(2));
+      mockMvc
+          .perform(
+              post("/api/join")
+                  .header("X-API-KEY", third.apiKey())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(joinBody(third, groupId)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.numMembers").value(3))
+          .andExpect(jsonPath("$.maxMembers").value(3));
+      TestStudent fourth = register();
+      mockMvc
+          .perform(
+              post("/api/join")
+                  .header("X-API-KEY", fourth.apiKey())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(joinBody(fourth, groupId)))
+          .andExpect(status().isBadRequest());
+    }
   }
 
 }

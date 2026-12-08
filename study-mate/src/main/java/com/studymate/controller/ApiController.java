@@ -214,13 +214,16 @@ public class ApiController {
   }
 
   /**
-   * Find up to the top three study groups compatible with a student's registered preference.
+   * Find up to the top three study groups compatible with a student's registered preference. A
+   * client may only request matches for its own student: the X-API-KEY must belong to the student
+   * named by studentId. Ownership check AI-generated (Claude Code), reviewed by Hyunwoo Kang. See
+   * README "AI Documentation".
    *
    * @param apiKey caller's API key, validated against a registered student
    * @param studentId id of the student requesting matches
    * @return 200 with the ranked list of compatible groups (possibly empty), 401 if the API key is
-   *     invalid, 404 if the student does not exist, 400 if the student has not registered a study
-   *     preference
+   *     invalid, 404 if the student does not exist, 403 if the API key belongs to a different
+   *     student, 400 if the student has not registered a study preference
    */
   @GetMapping("/find")
   public ResponseEntity<?> findCompatibleStudyGroups(
@@ -235,6 +238,10 @@ public class ApiController {
     if (student == null) {
       return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
     }
+    // A client may only read matches for its own student
+    if (!apiKey.equals(student.getApiKey())) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
     // If student preference is not registered
     if (student.getPreference() == null) {
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
@@ -248,13 +255,16 @@ public class ApiController {
   /**
    * Join a student to a study group. A group no longer needs to be one of the student's current
    * compatible matches in order to join it; the match result is a recommendation, not a
-   * requirement.
+   * requirement. A client may only join its own student: the X-API-KEY must belong to the student
+   * named in the body. The seat is taken atomically, so concurrent joins never overfill a group.
+   * Ownership check and race handling AI-generated (Claude Code), reviewed by Hyunwoo Kang. See
+   * README "AI Documentation".
    *
    * @param apiKey api key
    * @param request body containing the student id and the target group id
    * @return 200 with the updated group on success (also if already a member), 401 if the API key is
    *     invalid, 400 if the body or either id is missing, the student or group does not exist, or
-   *     the group cannot be joined
+   *     the group cannot be joined, 403 if the API key belongs to a different student
    */
   @PostMapping("/join")
   public ResponseEntity<?> joinStudyGroup(
@@ -278,6 +288,11 @@ public class ApiController {
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
     }
 
+    // A client may only add its own student to a group
+    if (!apiKey.equals(student.getApiKey())) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
+
     // idempotent retry: already a member, return success with the current group as-is
     if (studyGroupService.isMember(student, studyGroup)) {
       return ResponseEntity.status(HttpStatus.OK).body(studyGroup);
@@ -288,8 +303,13 @@ public class ApiController {
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
     }
 
-    studyGroupService.joinGroup(student, studyGroup);
-    return ResponseEntity.status(HttpStatus.OK).body(studyGroup);
+    // null means another client took the last seat between the check above and the update
+    StudyGroup joinedGroup =
+        studyGroupService.joinGroupAtomically(student, studyGroup.getGroupId());
+    if (joinedGroup == null) {
+      return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+    }
+    return ResponseEntity.status(HttpStatus.OK).body(joinedGroup);
   }
 
   /**

@@ -50,6 +50,7 @@ public class ApiControllerTest {
 
   private static final String VALID_KEY = "valid-key1";
   private static final String INVALID_KEY = "invalid-key";
+  private static final String OTHER_KEY = "valid-key-of-another-student";
   private static final Long STUDENT_ID = 1L;
   private static final Long GROUP_ID = 1L;
 
@@ -181,8 +182,24 @@ public class ApiControllerTest {
     assertThat((List<?>) response.getBody()).isEmpty();
   }
 
+  /** F8: valid key of a different student -> 403, no matching runs. AI-generated (Claude Code). */
+  @Test
+  void findCompatibleStudyGroupsWithAnotherStudentsKeyReturnsForbidden() {
+    // Arrange: OTHER_KEY is a registered key, but student 1 owns VALID_KEY
+    student.setPreference(preference);
+    when(studyMateApiService.validateApiKey(OTHER_KEY)).thenReturn(true);
+    when(studentService.findStudentById(STUDENT_ID)).thenReturn(student);
+
+    // Act
+    ResponseEntity<?> response = apiController.findCompatibleStudyGroups(OTHER_KEY, STUDENT_ID);
+
+    // Assert
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    verify(matchingService, never()).findCompatibleStudyGroups(any());
+  }
+
   // ---------- POST /api/join : joinStudyGroup ----------
-  // Partitions J1-J6 and J8 (see partition doc). canJoin == false covers both "full" and
+  // Partitions J1-J9 (see partition doc). canJoin == false covers both "full" and
   // "not recruiting"; their boundaries are tested in StudyGroupServiceTest.
 
   /** J1: invalid API key -> 401, nothing joined. */
@@ -196,7 +213,7 @@ public class ApiControllerTest {
 
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-    verify(studyGroupService, never()).joinGroup(student, studyGroup);
+    verify(studyGroupService, never()).joinGroupAtomically(student, GROUP_ID);
   }
 
   /** J2: student does not exist -> 400, nothing joined. */
@@ -212,7 +229,7 @@ public class ApiControllerTest {
 
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    verify(studyGroupService, never()).joinGroup(student, studyGroup);
+    verify(studyGroupService, never()).joinGroupAtomically(student, GROUP_ID);
   }
 
   /** J3: group does not exist -> 400, nothing joined. */
@@ -228,7 +245,7 @@ public class ApiControllerTest {
 
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    verify(studyGroupService, never()).joinGroup(student, studyGroup);
+    verify(studyGroupService, never()).joinGroupAtomically(student, GROUP_ID);
   }
 
   /** J4: already a member -> 200 with the current group (idempotent), nothing joined. */
@@ -246,7 +263,7 @@ public class ApiControllerTest {
     // Assert: success with the current group record, no duplicate membership added
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(studyGroup);
-    verify(studyGroupService, never()).joinGroup(student, studyGroup);
+    verify(studyGroupService, never()).joinGroupAtomically(student, GROUP_ID);
   }
 
   /** J5: group cannot be joined (full or not recruiting) -> 400, nothing joined. */
@@ -264,7 +281,7 @@ public class ApiControllerTest {
 
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    verify(studyGroupService, never()).joinGroup(student, studyGroup);
+    verify(studyGroupService, never()).joinGroupAtomically(student, GROUP_ID);
   }
 
   /** J6: valid join -> 200 and the student is added. */
@@ -276,7 +293,7 @@ public class ApiControllerTest {
     when(studyGroupService.findStudyGroupById(GROUP_ID)).thenReturn(studyGroup);
     when(studyGroupService.isMember(student, studyGroup)).thenReturn(false);
     when(studyGroupService.canJoin(studyGroup)).thenReturn(true);
-    when(studyGroupService.joinGroup(student, studyGroup)).thenReturn(studyGroup);
+    when(studyGroupService.joinGroupAtomically(student, GROUP_ID)).thenReturn(studyGroup);
 
     // Act
     ResponseEntity<?> response = apiController.joinStudyGroup(VALID_KEY, joinGroupRequest);
@@ -284,7 +301,7 @@ public class ApiControllerTest {
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(studyGroup);
-    verify(studyGroupService).joinGroup(student, studyGroup);
+    verify(studyGroupService).joinGroupAtomically(student, GROUP_ID);
   }
 
   /** J8a: missing body -> 400 before any database lookup. */
@@ -329,6 +346,46 @@ public class ApiControllerTest {
     // Assert
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     verify(studyGroupService, never()).findStudyGroupById(any());
+  }
+
+  /**
+   * J7: valid key of a different student -> 403, nothing joined. One client cannot add another
+   * client's student to a group. AI-generated (Claude Code).
+   */
+  @Test
+  void joinStudyGroupWithAnotherStudentsKeyReturnsForbidden() {
+    // Arrange
+    when(studyMateApiService.validateApiKey(OTHER_KEY)).thenReturn(true);
+    when(studentService.findStudentById(STUDENT_ID)).thenReturn(student);
+    when(studyGroupService.findStudyGroupById(GROUP_ID)).thenReturn(studyGroup);
+
+    // Act
+    ResponseEntity<?> response = apiController.joinStudyGroup(OTHER_KEY, joinGroupRequest);
+
+    // Assert
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    verify(studyGroupService, never()).joinGroupAtomically(any(), any());
+  }
+
+  /**
+   * J9: the group had a seat when checked, but another client took it first, so the atomic join
+   * returns null -> 400. AI-generated (Claude Code).
+   */
+  @Test
+  void joinStudyGroupWhenLastSeatTakenConcurrentlyReturnsBadRequest() {
+    // Arrange
+    when(studyMateApiService.validateApiKey(VALID_KEY)).thenReturn(true);
+    when(studentService.findStudentById(STUDENT_ID)).thenReturn(student);
+    when(studyGroupService.findStudyGroupById(GROUP_ID)).thenReturn(studyGroup);
+    when(studyGroupService.isMember(student, studyGroup)).thenReturn(false);
+    when(studyGroupService.canJoin(studyGroup)).thenReturn(true);
+    when(studyGroupService.joinGroupAtomically(student, GROUP_ID)).thenReturn(null);
+
+    // Act
+    ResponseEntity<?> response = apiController.joinStudyGroup(VALID_KEY, joinGroupRequest);
+
+    // Assert
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
   }
 
   // Preference API Testing
