@@ -125,7 +125,7 @@ public class FindJoinIntegrationTest {
   class Find {
 
     /**
-     * F1 / G-A11: a second student reads the creator's persisted group through the real
+     * F5 / G-A11: a second student reads the creator's persisted group through the real
      * controller, group and matching services, and H2-backed repositories.
      * Distinct-client check added with OpenAI Codex.
      */
@@ -152,7 +152,7 @@ public class FindJoinIntegrationTest {
           .andExpect(jsonPath("$[0].groupId").value(groupId));
     }
 
-    /** F2 (real classes): a student tries use /api/find with invalid API key. */
+    /** F1 (real classes): a student tries use /api/find with invalid API key. */
     @Test
     void findReturnUnauthorized() throws Exception {
       TestStudent student = register();
@@ -168,7 +168,7 @@ public class FindJoinIntegrationTest {
     }
 
 
-    /** F3 : check if registered student id in the DB not matches return NOT FOUND. */
+    /** F2 : check if registered student id in the DB not matches return NOT FOUND. */
     @Test
     void findReturnNotFound() throws Exception {
       TestStudent student = register();
@@ -182,7 +182,7 @@ public class FindJoinIntegrationTest {
 
     }
 
-    /** F4 : check if student id not register preferences return BAD REQUEST. */
+    /** F3 : check if student id not register preferences return BAD REQUEST. */
     @Test
     void findReturnBadRequest() throws Exception {
       TestStudent student = register();
@@ -276,6 +276,7 @@ public class FindJoinIntegrationTest {
       request = joinBody(seeker, groupId);
     }
 
+    /** J1: invalid API key -> 401. */
     @Test
     void joinWithoutValidApiKey() throws Exception {
       request = joinBody(seeker, groupId);
@@ -287,6 +288,7 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isUnauthorized());
     }
 
+    /** J8a: missing body -> 400. */
     @Test
     void joinWithoutRequest() throws Exception {
       mockMvc.perform(
@@ -295,6 +297,7 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isBadRequest());
     }
 
+    /** J8b: missing studentId -> 400 before any lookup. */
     @Test
     void joinWithoutStudentId() throws Exception {
       String request = "{\"studentId\":" + null + ",\"groupId\":" + groupId + "}";
@@ -306,6 +309,7 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isBadRequest());
     }
 
+    /** J8c: missing groupId -> 400 before any lookup. */
     @Test
     void joinWithoutGroupId() throws Exception {
       String request = "{\"studentId\":" + seeker.id() + ",\"groupId\":" + null + "}";
@@ -317,6 +321,7 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isBadRequest());
     }
 
+    /** J2: unknown student -> 400. */
     @Test
     void joinWithNonExistStudentId() throws Exception {
       // Numeric id that is not in the database, so the JSON is valid and the lookup fails
@@ -329,6 +334,7 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isBadRequest());
     }
 
+    /** J3: unknown group -> 400. */
     @Test
     void joinWithNonExistGroupId() throws Exception {
       // Real student, numeric group id that is not in the database
@@ -341,6 +347,7 @@ public class FindJoinIntegrationTest {
           .andExpect(status().isBadRequest());
     }
 
+    /** J6 then J4: first join adds the member (200), the repeat is idempotent (200). */
     @Test
     void joinGroupAndIsAlreadyMember() throws Exception {
       request = joinBody(seeker, groupId);
@@ -370,6 +377,7 @@ public class FindJoinIntegrationTest {
 
     }
 
+    /** J6 then J5: the last seat is filled (200), then the full group rejects (400). */
     @Test
     void joinGroupNotAvailableGroupSize() throws Exception {
       groupId = createGroup(groupOwner, "test-course", 2);
