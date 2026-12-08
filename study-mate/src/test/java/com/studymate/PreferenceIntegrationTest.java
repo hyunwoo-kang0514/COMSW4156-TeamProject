@@ -439,8 +439,8 @@ class PreferenceIntegrationTest {
      */
     @Test
     void storedPreferenceIsUsedByFind() throws Exception {
-      create(key(alice), preference(id(alice)).toString()).andExpect(status().isCreated());
       long groupId = createGroup(bob, "ONLINE");
+      create(key(alice), preference(id(alice)).toString()).andExpect(status().isCreated());
       entityManager.flush();
       entityManager.clear();
 

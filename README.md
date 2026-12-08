@@ -122,7 +122,8 @@ All six operations from the proposal are implemented, unit-tested, and API-teste
 
 Known limitations in this iteration:
 
-- `meetingMode` is compared as an exact, case-sensitive string when matching. `POST /api/groups` only accepts `IN_PERSON`, `ONLINE`, or `HYBRID`, while preferences accept any string, so a preference must use one of those three exact values to match groups created through the API.
+- `meetingMode` is compared as an exact, case-sensitive string when matching. `POST /api/groups` accepts `IN_PERSON`, `ONLINE`, or `HYBRID`; a preference may also use `ANY`, but until `MatchingService` expands `ANY` to the three group modes, a preference with `ANY` matches no group (see "Changes needed outside preferences" in Section 6).
+- Study styles are compared exactly (including letter case) when scoring. Preferences accept only the eleven allowed styles, in any letter case, and store them as sent; `POST /api/groups` still accepts any text. A group's style counts only if it is spelled exactly like the preference's (for example `DISCUSSION` and `DISCUSSION`).
 - The API key proves the caller is *a* registered student. Only `POST /api/leave` also checks that the key belongs to the student named in the request; the other endpoints do not check ownership.
 - `POST /api/` and `PUT /api/{id}` are mounted directly under `/api`; they will move to a `/api/preferences` path in the next iteration.
 
@@ -136,6 +137,8 @@ The following business-logic changes were made after the proposal was submitted 
 2. **Same-school is now part of the matching criteria.** We assume students want study mates at the same school *and* course, so `findCompatibleStudyGroups` adds this to its filtering/ranking logic.
 3. **Joining a group no longer requires the group to be one of the student's current compatible matches.** The match result returned by `findCompatibleStudyGroups` is a recommendation, not a prerequisite. `joinStudyGroup` now only requires that the student and group both exist, the student is not already a member, and the group has available capacity.
 4. **Joining a group the student already belongs to is now idempotent.** Per the proposal's retry-safety requirement ("if the student is already a member, the service returns success with the current group record"), a repeat join call returns `200 OK` with the current group state instead of a `400` error.
+5. **Preference values are validated and use fixed choices.** The proposal says the call fails when preference information is missing or invalid; iteration 1 stored any values. `POST /api/` and `PUT /api/{id}` now answer `400` for invalid values (see Section 3). The proposal left study styles as "a few categories" and group size as a range: study styles are now limited to eleven (`Online`, `In person`, `Alone`, `With music`, `Collaborative`, `Practice tests`, `Flashcards`, `Discussion`, `Practice`, `Focused`, `Independent`, any letter case), the preferred group size is one number from 2 to 5 (less than the maximum group size of 6), and the meeting mode is one of four values, including `ANY` for students who do not mind. Fixed values let matching compare preferences exactly. Time slots are not limited.
+6. **`year` is the year of study, 1 to 5.** The proposal listed a year without a range, and iteration 1 accepted any positive number. Registration now accepts 1 to 5 (5 for a fifth year).
 
 ---
 
@@ -183,7 +186,7 @@ Registers one student and issues their API key.
 |---|---|
 | **Headers** | `Content-Type: application/json`. Registration requires no `X-API-KEY`. |
 | **Request** | `{"studentId":"ab1234","name":"Alex","email":"alex@example.com","school":"Columbia","major":"Computer Science","year":3}` |
-| **Validation** | `studentId`, `name`, `email`, `school`, and `major` are required non-blank strings of at most 255 Unicode code points each. Values are stored as supplied. Email has no format or uniqueness check. `studentId` must be unique. Send `year` as a positive JSON integer from 1 to 2,147,483,647. |
+| **Validation** | `studentId`, `name`, `email`, `school`, and `major` are required non-blank strings of at most 255 Unicode code points each. Values are stored as supplied. Email has no format or uniqueness check. `studentId` must be unique. Send `year` as the year of study, a JSON integer from 1 to 5. |
 | **Success** | `201 Created` with JSON properties `id`, `studentId`, `name`, `email`, `school`, `major`, `year`, and `apiKey`. The database generates numeric `id`, and the service generates a unique UUID v4 `apiKey`. |
 | **`400 Bad Request`** | Field validation returns plain text `Invalid student information`. Spring rejects a missing, null, malformed, or unbindable body before the handler runs. This includes an explicit JSON `null` for `year`. |
 | **`409 Conflict`** | An existing `studentId`, including the losing request in a concurrent duplicate registration, returns plain text `Student ID already registered`. |
@@ -198,10 +201,11 @@ Registers (or replaces) the study preference of an existing student.
 | | |
 |---|---|
 | **Headers** | `X-API-KEY`, `Content-Type: application/json` |
-| **Body** | `{"id": 3, "course": "COMS4156", "meetingMode": "IN_PERSON", "preferredGroupSize": 4, "studyStyles": ["collaborative", "focused"], "availableTimes": [{"day": "MONDAY", "startTime": "14:00", "endTime": "16:00"}]}` — `id` is the student's database `id`; the preference shares that primary key. `day` is a `java.time.DayOfWeek` name. |
+| **Body** | `{"id": 3, "course": "COMS4156", "meetingMode": "IN_PERSON", "preferredGroupSize": 4, "studyStyles": ["Collaborative", "Flashcards"], "availableTimes": [{"day": "MONDAY", "startTime": "14:00", "endTime": "16:00"}]}` — `id` is the student's database `id`; the preference shares that primary key. `day` is a `java.time.DayOfWeek` name. |
 | **Success** | `201 Created` — the saved preference (the linked student is not included). |
-| **Errors** | `400` — body has no `id` (empty body), plus the common errors.<br>`404 Not Found` — no student with that `id` (empty body). |
-| **Side effects** | Inserts or replaces the row in `preference` and its rows in `preference_available_times` and `preference_study_styles`. A student has at most one preference. |
+| **Validation** | `course`: required, 1–255 characters after trimming (stored trimmed). `meetingMode`: exactly `IN_PERSON`, `ONLINE`, `HYBRID`, or `ANY` (`ANY` = any of the three; note that `GET /api/find` does not expand `ANY` yet, so such a preference currently matches no group). `preferredGroupSize`: 2 to 5, i.e. less than the maximum group size of 6. `studyStyles`: at least one, no duplicates (ignoring letter case), each one of `Online`, `In person`, `Alone`, `With music`, `Collaborative`, `Practice tests`, `Flashcards`, `Discussion`, `Practice`, `Focused`, `Independent` in any letter case; stored as sent, only trimmed. `availableTimes`: not limited, stored as sent; only values that are not times at all (such as `25:00` or `2:00 PM`) are rejected by Spring with `400` when the JSON is read. |
+| **Errors** | `400` — body has no `id`, or a value breaks a validation rule (empty body), plus the common errors.<br>`404 Not Found` — no student with that `id` (empty body). |
+| **Side effects** | Inserts or replaces the row in `preference` and its rows in `preference_available_times` and `preference_study_styles`. A student has at most one preference. Nothing is written when the request is rejected. |
 | **Call order** | After `POST /api/students`. Must happen before `GET /api/find` for that student. |
 | **Idempotent?** | Yes, in effect — repeating the request leaves the same single preference. |
 
@@ -213,7 +217,7 @@ Registers (or replaces) the study preference of an existing student.
 | **Path** | `id` — the student's database `id` |
 | **Body** | Same shape as `POST /api/`. The body's `id` is ignored; the path decides which preference is updated. |
 | **Success** | `200 OK` — the updated preference. |
-| **Errors** | `404` — no preference (or no student) exists for `id`, plus the common errors. |
+| **Errors** | `400` — a value breaks a validation rule of `POST /api/` (Spring's default error JSON); the stored preference is unchanged. `404` — no preference (or no student) exists for `id`. Plus the common errors. |
 | **Side effects** | Overwrites `course`, `meetingMode`, `preferredGroupSize`, `studyStyles`, and `availableTimes`. The lists are replaced entirely, not merged. |
 | **Call order** | After `POST /api/` for that student. |
 | **Idempotent?** | Yes. |
@@ -301,7 +305,7 @@ KEY=f376fee4-...   # the apiKey you received
 
 # 2. Register a study preference (id = the student's database id)
 curl -X POST http://localhost:8081/api/ -H "X-API-KEY: $KEY" -H "Content-Type: application/json" \
-  -d '{"id":3,"course":"COMS4156","meetingMode":"IN_PERSON","preferredGroupSize":3,"studyStyles":["collaborative"],"availableTimes":[{"day":"MONDAY","startTime":"13:00","endTime":"16:00"}]}'
+  -d '{"id":3,"course":"COMS4156","meetingMode":"IN_PERSON","preferredGroupSize":3,"studyStyles":["Collaborative"],"availableTimes":[{"day":"MONDAY","startTime":"13:00","endTime":"16:00"}]}'
 # -> 201 {"id":3,"course":"COMS4156","meetingMode":"IN_PERSON",...}
 
 # 3. Create a group; the creator becomes its first member
@@ -332,7 +336,7 @@ Group 3 did not have to appear in student 1's `/api/find` results first (Proposa
 **Scenario 3 — update and read back a preference:**
 ```bash
 curl -X PUT http://localhost:8081/api/3 -H "X-API-KEY: $KEY" -H "Content-Type: application/json" \
-  -d '{"course":"COMS4156","meetingMode":"IN_PERSON","preferredGroupSize":4,"studyStyles":["collaborative","focused"],"availableTimes":[{"day":"MONDAY","startTime":"14:00","endTime":"16:00"}]}'
+  -d '{"course":"COMS4156","meetingMode":"IN_PERSON","preferredGroupSize":4,"studyStyles":["Collaborative","Flashcards"],"availableTimes":[{"day":"MONDAY","startTime":"14:00","endTime":"16:00"}]}'
 # -> 200, lists replaced with the new values
 curl http://localhost:8081/api/3 -H "X-API-KEY: $KEY"
 # -> 200, same preference
@@ -343,7 +347,7 @@ curl http://localhost:8081/api/3 -H "X-API-KEY: $KEY"
 | Call | Result | Why |
 |---|---|---|
 | `POST /api/students` with the same `studentId` twice | `409` | Student ids are unique; no second row is created. |
-| `POST /api/students` with only `{"studentId":"cd5678"}` | `400` | Name, email, school, major, and a positive year are required. |
+| `POST /api/students` with only `{"studentId":"cd5678"}` | `400` | Name, email, school, major, and a year from 1 to 5 are required. |
 | `GET /api/find?studentId=1` with `X-API-KEY: bogus` | `401` | The key does not belong to any registered student. |
 | `POST /api/join` with no `X-API-KEY` header | `400` | The header is required; Spring rejects the request before the controller runs. |
 | `GET /api/find?studentId=99999` | `404` | No student with that id. |
@@ -485,12 +489,14 @@ G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/
 | `request/CreateStudyGroupRequestTests.java` | Create-group request JSON (accepted and rejected fields) | 17 | None (Jackson only) |
 | `service/StudyGroupCreationTests.java` | Group creation rules, defaults, and save failures | 40 | Repository and `StudentService` mocked |
 | `service/StudyGroupServiceTest.java` | Membership: `isMember`, `canJoin`, `joinGroup`, `leaveGroup` | 15 | Repository mocked |
-| `service/PreferenceServiceTest.java` | Preference create/update/get and not-found cases | 10 | Repositories mocked |
-| `service/StudentServiceTest.java` | Student lookup and registration validation | 31 | Repository mocked |
+| `service/PreferenceServiceTest.java` | Preference create/update/get, every value rule with boundaries (`PS1`–`PS17`), and a class test (`PS18`) | 81 | Repositories mocked |
+| `controller/PreferenceControllerTest.java` | Preference endpoints, every status code the handlers return (`PA1`–`PA12`) | 13 | Services mocked |
+| `service/StudentServiceTest.java` | Student lookup and registration validation | 33 | Repository mocked |
 | `service/MatchingServiceTest.java` | Scoring and ranking | 3 | `StudyGroupService` mocked |
 | `service/StudyMateApiServiceTest.java` | API-key validation | 1 | Repository mocked |
-| `RegisterStudentIntegrationTest.java` | Register Student through the full Spring context | 43 | None (H2) |
+| `RegisterStudentIntegrationTest.java` | Register Student through the full Spring context | 44 | None (H2) |
 | `LeaveGroupIntegrationTest.java` | Leave Study Group through MockMvc and the full Spring context | 25 | None (H2) |
+| `PreferenceIntegrationTest.java` | Study preferences through MockMvc and the full Spring context, two clients, read-back, find | 55 | None (H2) |
 | `StudyMateApplicationTests.java` | Spring context loads | 1 | None |
 
 ### API Testing
@@ -654,8 +660,8 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `RS-05` | `name` at 255 and 256 supplementary Unicode code points | `201` and `400` respectively | `PostgresStudyMateApiIt.registrationCountsUnicodeCodePointsAtTextBoundary` |
 | `RS-06` | Unused ID, registered ID, and concurrent requests for the same unused ID | `201`, `409`, and one `201` plus one `409` with one committed row | `StudentServiceTest.registerStudentSuccess`, `registerStudentWithDuplicateId`; `RegisterStudentIntegrationTest.registerStudentDuplicateId`; `PostgresStudyMateApiIt.concurrentRegistrationsOfSameIdReturnCreatedAndConflict` |
 | `RS-07` | Distinct IDs, shared email, simultaneous independent clients | Both `201` with distinct UUIDs and committed rows; a retry returns `409` | `LiveStudyMateApiTests.independentClientsRegisterConcurrentlyAndCommitDistinctKeys` (H2 and PostgreSQL) |
-| `RS-08` | `year` at 1, 2, and `Integer.MAX_VALUE` | Accepted and echoed | `StudentServiceTest.registerStudentSuccess`; `RegisterStudentIntegrationTest.registerStudentSuccess` |
-| `RS-09` | `year` at `Integer.MIN_VALUE`, −1, and 0; omitted JSON `year` | Service rejects non-positive values. Omitted JSON `year` defaults to 0. | `StudentServiceTest.registerStudentWithNonPositiveYear`; `RegisterStudentIntegrationTest.registerStudentWithNonPositiveYear`, `registerStudentWithMissingYear` |
+| `RS-08` | `year` at 1 (B), 2, and 5 (B) | Accepted and echoed | `StudentServiceTest.registerStudentSuccess`; `RegisterStudentIntegrationTest.registerStudentSuccess` |
+| `RS-09` | `year` at `Integer.MIN_VALUE`, −1, 0 (B), 6 (B), and `Integer.MAX_VALUE`; omitted JSON `year` | Service rejects years outside 1–5. Omitted JSON `year` defaults to 0. | `StudentServiceTest.registerStudentWithNonPositiveYear`; `RegisterStudentIntegrationTest.registerStudentWithNonPositiveYear`, `registerStudentWithMissingYear` |
 | `RS-10` | `year` explicitly null, nonnumeric, or immediately outside either signed 32-bit boundary | Spring binding `400`; no row | `RegisterStudentIntegrationTest.registerStudentWithUnbindableYear` |
 | `RS-11` | Null service argument; absent, JSON null, malformed, or array request body | Service rejects null; Spring rejects unreadable HTTP input with `400` | `StudentServiceTest.registerStudentWithNullStudent`; `RegisterStudentIntegrationTest.registerStudentWithUnreadableBody` |
 | `RS-12` | JSON content type with no API key; body with missing or plain-text content type | JSON succeeds for valid data; unsupported media returns `415` with no row | `RegisterStudentIntegrationTest.registerStudentSuccess`, `registerStudentRejectsUnsupportedContentType` |
@@ -800,6 +806,91 @@ Each row lists the `ApiControllerTest` method (mocked services) and, where one e
 
 - **Over-capacity groups recommended.** `isAlreadyFulled` compared `currMembers == maxMembers`, so a group with more members than its maximum was not treated as full and was still recommended. The boundary case for members above max (`MF-3`) found it. The method now uses `>=`.
 - **Missing join ids returned `500`.** `POST /api/join` with a missing `studentId` or `groupId` passed `null` to `findById` and returned `500`. The controller now returns `400` before any database lookup, and a missing body is also `400` (`@RequestBody(required = false)`). Found by `J8a`–`J8c`.
+
+### Study Preference testing (Iteration 2)
+
+<!-- AI-assisted (Claude app), reviewed by Ugorji Benjamin Barrah. -->
+
+| Test class (under `study-mate/src/test/java/com/studymate/`) | Level | Scope and dependencies |
+|---|---|---|
+| `service/PreferenceServiceTest.java` | Unit + class | Real `PreferenceService` with Mockito `PreferenceRepository` and `StudentRepository`. `@Nested` groups `Add`, `ValueRules`, `Update`, `Get` and a class test `Lifecycle`, whose repository mock is backed by a map so add, get and update see each other's writes. Boundaries use `@ParameterizedTest`; a shared `valid(id)` fixture builds each preference. |
+| `controller/PreferenceControllerTest.java` | API (mocked) | Calls the three `ApiController` preference methods directly with every service mocked; checks each status code and that the service is not called when the key is wrong. |
+| `PreferenceIntegrationTest.java` | Internal integration | MockMvc + H2, no mocks. Integrates `ApiController`, `StudyMateApiService`, `StudentService`, `PreferenceService`, the JPA repositories, Jackson binding and H2; the last test adds `StudyGroupService` and `MatchingService` (`GET /api/find`). Students are created through `POST /api/students`, groups through `POST /api/groups`. Every stored value is read back from the database after clearing the persistence context, and also through a second request. |
+| `api/PostgresStudyMateApiIt.java` (4 `preference…` test methods) | External integration | Real HTTP against PostgreSQL in a disposable schema: create, replace, update and read with SQL checks; group-size boundaries 1, 2, 5, 6; the `course` column limit read from the database metadata; unknown students and invalid values store nothing. |
+
+#### Unit partitions: `PreferenceService`
+
+Order of checks in `addStudentStudyPreferences`: id → student lookup → values. In `updateStudentStudyPreferences`: preference lookup → student lookup → values. So "not found" wins over "invalid" (`PS15`), and nothing is changed or saved when any value is invalid (`PS10`).
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| `PS1` | New preference, valid values | Valid | COMS4156, ONLINE, size 3, `["Collaborative"]`, Monday 14:00–16:00 | Saved with the student attached | `PreferenceServiceTest.Add.newPreferenceCopiesValuesAndAttachesStudent` |
+| `PS2` | Preference already exists | Valid | second save with MATH200, HYBRID | Same entity updated and saved; still one row | `PreferenceServiceTest.Add.existingPreferenceIsReplacedInPlace`; `PreferenceIntegrationTest.Create.savingAgainReplacesTheOnePreference` |
+| `PS3` | No id | Invalid | `id` null | `IllegalArgumentException`, no lookup, no save | `PreferenceServiceTest.Add.missingIdThrows` |
+| `PS4` | Id of no student | Invalid | `8` | `NoSuchElementException`, no save | `PreferenceServiceTest.Add.studentNotFoundThrows` |
+| `PS5a` | Course blank | Invalid | null, `""`, `" "`, `"\t "` | `IllegalArgumentException`, nothing saved | `PreferenceServiceTest.ValueRules.blankCourseIsRejected` |
+| `PS5b` | Course length in range | Valid | 1 (B), 255 (B), with surrounding spaces | Accepted, stored trimmed | `PreferenceServiceTest.ValueRules.courseAtLengthBoundariesIsAccepted`; `PreferenceIntegrationTest.Create.courseAtLengthBoundariesIsAccepted` |
+| `PS5c` | Course too long | Invalid | 256 (B) | `IllegalArgumentException` | `PreferenceServiceTest.ValueRules.courseJustAboveMaximumLengthIsRejected`; `PostgresStudyMateApiIt.preferenceCourseAtPostgresColumnBoundary` (column size − 1, = , + 1) |
+| `PS6a` | Known meeting mode | Valid | `IN_PERSON`, `ONLINE`, `HYBRID`, `ANY` | Accepted | `PreferenceServiceTest.ValueRules.knownMeetingModesAreAccepted`; `PreferenceIntegrationTest.Create.anyMeetingModeIsAccepted` |
+| `PS6b` | Unknown meeting mode | Invalid | null, `""`, `online`, `any`, `in-person`, `IN PERSON`, `" ONLINE"`, `REMOTE` | `IllegalArgumentException` | `PreferenceServiceTest.ValueRules.unknownMeetingModeIsRejected` |
+| `PS7a` | Group size in range (less than the maximum of 6) | Valid | 2 (B lowest), 3, 5 (B highest) | Accepted | `PreferenceServiceTest.ValueRules.groupSizeInRangeIsAccepted`; `PreferenceIntegrationTest.Create.groupSizeInRangeIsAccepted`; `PostgresStudyMateApiIt.preferenceGroupSizeBoundaries` |
+| `PS7b` | Group size out of range | Invalid | 1 (B below), 0 (field left out), −1, `Integer.MIN_VALUE`, 6 (B: equal to the maximum), 7, `Integer.MAX_VALUE` | `IllegalArgumentException` | `PreferenceServiceTest.ValueRules.groupSizeOutsideRangeIsRejected`; `PreferenceIntegrationTest.Create.missingGroupSizeReturnsBadRequest`; `PostgresStudyMateApiIt.preferenceGroupSizeBoundaries` |
+| `PS8a` | Allowed study styles | Valid | each of the 11 alone; all 11 at once (B); `[" flashcards ", "DISCUSSION", "focused", "independent"]` | Accepted, stored as sent (trimmed), order kept | `PreferenceServiceTest.ValueRules.eachAllowedStudyStyleIsAccepted`, `studyStylesAreStoredAsSentAndTrimmed`, `allElevenStudyStylesAtOnceAreAccepted`; `PreferenceIntegrationTest.Create.studyStylesAreStoredAsSent` |
+| `PS8b` | No study styles | Invalid | null, `[]` (B: 0 styles) | `IllegalArgumentException` | `PreferenceServiceTest.ValueRules.missingStudyStylesAreRejected` |
+| `PS8c` | Invalid style entry | Invalid | `[null]`, `["Flashcards", null]`, `[""]`, `[" "]`; not one of the 11: `focus`, `Independant`, `Discussions`, `Practice test`, `Flash cards`, `Inperson`; duplicates `["Flashcards","Flashcards"]`, `["Flashcards","flashcards"]`, `["DISCUSSION","discussion"]` | `IllegalArgumentException` | `PreferenceServiceTest.ValueRules.invalidStudyStyleEntriesAreRejected` |
+| `PS9a` | Ordinary time slots | Valid | 1-minute slot (B), 00:00–23:59 (B: whole day), touching slots, same times on different days | Accepted | `PreferenceServiceTest.ValueRules.validTimeSlotsAreAccepted`; `PreferenceIntegrationTest.Create.wholeDaySlotIsAccepted` |
+| `PS9b` | Unusual time slots (not limited) | Valid | zero-length (B), reversed, overlapping by 1 minute (B), missing day or end, `[]` (B: 0 slots), null | Stored as sent | `PreferenceServiceTest.ValueRules.timeSlotsAreNotLimited`; `PreferenceIntegrationTest.Create.timeSlotsAreNotLimited` |
+| `PS9c` | Not a time at all | Invalid | `24:00` (B), `25:00`, `12:60` (B), `-01:00`, `2:00 PM`, `noon` | `400` from Spring when the JSON is read; nothing stored | `PreferenceIntegrationTest.Create.invalidClockTimeReturnsBadRequest` |
+| `PS10` | Rejected request | Valid | any `PS5`–`PS8` invalid case | Nothing saved, stored values unchanged | `PreferenceServiceTest.ValueRules` (every rejected case) |
+| `PS11` | Valid update | Valid | MATH200, IN_PERSON, size 5, `["Flashcards"]`, Tuesday; body id 999 | All fields copied, student attached, stored id kept | `PreferenceServiceTest.Update.copiesAllFieldsAndAttachesStudent`, `keepsOriginalId` |
+| `PS12` | Update, no preference | Invalid | `99` | `NoSuchElementException`, student not looked up | `PreferenceServiceTest.Update.preferenceNotFoundThrows` |
+| `PS13` | Update, preference but no student | Invalid | `5` | `NoSuchElementException`, no save | `PreferenceServiceTest.Update.studentNotFoundThrows` |
+| `PS14` | Update with an invalid value | Invalid | size 1 (B) | `IllegalArgumentException`, existing preference unchanged | `PreferenceServiceTest.Update.invalidValuesAreRejectedAndExistingIsUnchanged` |
+| `PS15` | Not found and invalid at once | Invalid | unknown student + blank course; missing preference + empty body | `NoSuchElementException` (not found wins) | `PreferenceServiceTest.Add.unknownStudentIsReportedBeforeInvalidValues`; `PreferenceServiceTest.Update.missingPreferenceIsReportedBeforeInvalidValues` |
+| `PS16` | Get, preference exists | Valid | `1` | Stored preference returned | `PreferenceServiceTest.Get.returnsPreference` |
+| `PS17` | Get, no preference | Invalid | `42` | `NoSuchElementException` | `PreferenceServiceTest.Get.notFoundThrows` |
+| `PS18` | Class test: add, get, rejected update, valid update | Valid | add → get → update with `online` → update size 4 → get | The rejected update changes nothing; the valid one is read back; one stored preference | `PreferenceServiceTest.Lifecycle.addGetUpdateAndRejectedUpdateWorkTogether` |
+
+#### API partitions: `POST /api/`, `PUT /api/{id}`, `GET /api/{id}`
+
+Checks run in this order: header (`400`, Spring) → key (`401`) → service (`400` invalid, `404` not found). These endpoints never return `409` (saving again replaces the student's one preference) and do not return `403` yet: the owner check needs a change in `ApiController` (see "Changes needed outside preferences" below). On `PUT`, an invalid value raises `InvalidPreferenceException`, whose `@ResponseStatus(BAD_REQUEST)` makes Spring answer `400` without a change to the controller. The mocked column is `PreferenceControllerTest`; the real-class column is `PreferenceIntegrationTest` unless noted.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| `PA1` | POST, unknown or blank key | Invalid | `invalid-key`, `""` (B) | `401`, nothing stored | `PreferenceControllerTest.Create.unknownKeyReturnsUnauthorized`; `PreferenceIntegrationTest.Create.unknownKeyReturnsUnauthorized` |
+| `PA2` | POST, valid key and values (persistence, two clients) | Valid | `PS1` values; Alice and Bob each save their own | `201` with the preference; a second request (`GET`) and the database show it | `PreferenceControllerTest.Create.validKeyAndValuesReturnCreated`; `PreferenceIntegrationTest.Create.validPreferenceIsStoredAndReadBack`, `groupSizeInRangeIsAccepted` (2, 3, 5), `MultipleClients.eachClientKeepsItsOwnPreference`; `PostgresStudyMateApiIt.preferenceCreateReplaceUpdateAndReadCommitToPostgres` |
+| `PA3` | POST, no id | Invalid | `id` left out | `400` | `PreferenceControllerTest.Create.missingIdReturnsBadRequest`; `PreferenceIntegrationTest.Create.missingIdReturnsBadRequest` |
+| `PA4` | POST, invalid value | Invalid | blank or null course, `online`, `any`, `REMOTE`, size 1 (B), 0 and 6 (B), `[]` styles, duplicate or blank style, `focus`, `Independant`, 256-char course (B) | `400`, nothing stored | `PreferenceControllerTest.Create.invalidValueReturnsBadRequest`; `PreferenceIntegrationTest.Create.invalidValueReturnsBadRequestAndStoresNothing`, `courseJustAboveMaximumLengthReturnsBadRequest`; `PostgresStudyMateApiIt.preferenceForUnknownStudentOrWithInvalidValuesStoresNothing` |
+| `PA5` | POST, id of no student | Invalid | −1, 0 (B), newest + 1 (B), `Long.MAX_VALUE` (B) | `404`, nothing stored | `PreferenceControllerTest.Create.unknownStudentReturnsNotFound`; `PreferenceIntegrationTest.Create.unknownStudentReturnsNotFound` |
+| `PA6` | PUT, unknown key | Invalid | `invalid-key` | `401` | `PreferenceControllerTest.Update.unknownKeyReturnsUnauthorized`; `PreferenceIntegrationTest.Update.unknownKeyReturnsUnauthorized` |
+| `PA7` | PUT, valid key and values (persistence) | Valid | HYBRID, size 5 | `200`; a second request and the database show the new values | `PreferenceControllerTest.Update.validKeyAndValuesReturnOk`; `PreferenceIntegrationTest.Update.validUpdateIsStoredAndReadBack`; `PostgresStudyMateApiIt.preferenceCreateReplaceUpdateAndReadCommitToPostgres` |
+| `PA8` | PUT, invalid value | Invalid | size 6 (B), `online` | `400` (via `@ResponseStatus`), stored preference unchanged | `PreferenceControllerTest.Update.invalidValueIsAnsweredWithBadRequest`; `PreferenceIntegrationTest.Update.invalidUpdateReturnsBadRequestAndKeepsStoredValues` |
+| `PA9` | PUT, no preference or no student | Invalid | own id before any POST; `Long.MAX_VALUE` (B) | `404` | `PreferenceControllerTest.Update.missingPreferenceReturnsNotFound`; `PreferenceIntegrationTest.Update.missingPreferenceOrStudentReturnsNotFound`; `PostgresStudyMateApiIt.preferenceForUnknownStudentOrWithInvalidValuesStoresNothing` |
+| `PA10` | GET, unknown key | Invalid | `invalid-key` | `401` | `PreferenceControllerTest.Read.unknownKeyReturnsUnauthorized`; `PreferenceIntegrationTest.Read.unknownKeyReturnsUnauthorized` |
+| `PA11` | GET, valid key (two clients) | Valid | Alice and Bob each read their own | `200` with the stored values | `PreferenceControllerTest.Read.validKeyReturnsOk`; `PreferenceIntegrationTest.MultipleClients.eachClientKeepsItsOwnPreference` |
+| `PA12` | GET, no preference | Invalid | registered student, nothing saved | `404` | `PreferenceControllerTest.Read.missingPreferenceReturnsNotFound`; `PreferenceIntegrationTest.Read.noPreferenceReturnsNotFound`; `PostgresStudyMateApiIt.preferenceForUnknownStudentOrWithInvalidValuesStoresNothing` |
+| `PA13` | No `X-API-KEY` header | Invalid | header left out (POST, GET) | `400` (Spring) | `PreferenceIntegrationTest.Create.missingKeyHeaderReturnsBadRequest`, `Read.missingKeyHeaderReturnsBadRequest` |
+| `PA14` | Unreadable body | Invalid | `{`, `[]`, `"id":"abc"`, `"preferredGroupSize":"three"`, `"day":"FUNDAY"` | `400` (Spring) | `PreferenceIntegrationTest.Create.unreadableBodyReturnsBadRequest` |
+| `PA15` | Non-numeric path id | Invalid | `PUT /api/abc` | `400` (Spring) | `PreferenceIntegrationTest.Update.nonNumericIdReturnsBadRequest` |
+| `PA16` | Wrong content type | Invalid | `text/plain` | `415` | `PreferenceIntegrationTest.Create.nonJsonContentTypeReturnsUnsupportedMediaType` |
+
+The stored preference is what matching uses (two clients, same data): `PreferenceIntegrationTest.MultipleClients.storedPreferenceIsUsedByFind` saves Alice's preference through `POST /api/` and checks that `GET /api/find` recommends the group Bob created with the same course, mode, style and time.
+
+#### Preference defects and fixes
+
+- **Invalid values were stored.** `POST /api/` and `PUT /api/{id}` saved any values: a blank course, a meeting mode such as `online` that can never match a group (groups accept only `IN_PERSON` / `ONLINE` / `HYBRID`), a group size of 0 or 1, and no study styles. Such a preference could never match, or scored wrongly (an empty style list counted as "all styles shared"). The proposal says the call fails when preference information is missing or invalid. `PreferenceService` now checks these values and the endpoints answer `400`. Found by `PS5`–`PS8`. Time slots are deliberately not limited (`PS9b`).
+- **Free-text styles and unbounded sizes.** Any style text and any group size of 2 or more were accepted, so a preference could ask for a 100-person group or use a style no group uses. Styles are now one of eleven allowed values and the size is 2 to 5 (`PS7`, `PS8`).
+- **Over-long values reached the database.** A course longer than the 255-character column was sent to the database instead of being rejected. It is now a `400` before any write (`PS5c`, `PostgresStudyMateApiIt.preferenceCourseAtPostgresColumnBoundary`).
+- **`PUT /api/{id}` had no `400` path.** Invalid values on update now raise `InvalidPreferenceException`, which Spring answers with `400` (`PA8`), instead of an unhandled exception.
+
+#### Changes needed outside preferences (noted, not made in this iteration)
+
+Outside the preference code, only the registration year changed: `StudentService` accepts years 1 to 5, and the year cases in Kevin Chuang's `StudentServiceTest` and `RegisterStudentIntegrationTest` were updated to match (`RS-08`, `RS-09`). The rest is left for the owners of those files; the edits are in `outside-changes-NOT-applied.patch` (shared separately, not committed).
+
+- **Meeting mode `ANY` in matching.** `MatchingService.findCompatibleStudyGroups` compares the mode exactly, so a preference with `ANY` matches no group. It should search `IN_PERSON`, `ONLINE` and `HYBRID` when the mode is `ANY`. Owner: Hyunwoo Kang.
+- **Owner check (`403`).** Any registered key can create, change or read any student's preference. `ApiController`'s three preference handlers should compare the key with the student's key, as `POST /api/leave` does.
+- **Group styles.** `POST /api/groups` still accepts any style text, and matching compares styles exactly (including letter case), so a group's style counts only if spelled like the preference's. Groups could use the same eleven styles. Owner: Hyunwoo Kim.
+- **PrepPal client (no test affected).** Its group-size field allows 6 or more and its registration form allows years above 5; the service now answers `400` for those. Owner: Hyunwoo Kang.
 
 ## 7. Manual End-to-End Verification (against real Postgres/Supabase)
 
@@ -1056,6 +1147,14 @@ AI-assisted code and tests are marked with inline attribution comments.
 * "What is wrong with my project from seeing this error code?" (with the Maven / Spring stack trace pasted)
 * "Add tests in this format for the other 3 API controller tests."
 
+**Iteration 2 (Claude app, Claude Opus 5.5, with its file and code tools):**
+
+* Generated the input validation in `PreferenceService` (course, meeting mode incl. `ANY`, group size 2–5, the eleven study styles; time slots deliberately not limited), the registration year range 1–5 in `StudentService` (with the matching year cases in Kevin Chuang's two registration test classes), and `InvalidPreferenceException`, which makes `PUT /api/{id}` answer `400` for invalid values without changing `ApiController`.
+* Generated the iteration 2 tests: the restructured `PreferenceServiceTest` (`@Nested`, boundaries, class test), `PreferenceControllerTest`, `PreferenceIntegrationTest`, and the four `preference…` tests in `PostgresStudyMateApiIt`.
+* Drafted the "Study Preference testing" partition tables and the preference parts of the API Reference.
+* Prompts: "Do my TODO: invalid inputs and boundaries in unit and API tests, internal integration test, add preferences to PostgresStudyMateApiIt (external), partition doc." and "Explain anything we changed from the proposal, with a reason."
+* **Estimated token usage (iteration 2):** ~80,000–120,000 output tokens and ~300,000 tokens of conversation context, or ~3,000,000–5,000,000 tokens processed in total, because the conversation is re-read on every turn. This is a rough estimate from the length of the conversation, not a billing figure.
+
 All AI-authored or AI-debugged code in this component is marked inline with the same comment markers used elsewhere in this README (e.g., `// AI-generated (Claude)` / `// AI-fixed (Claude)`), at the top of each affected file or at the specific changed lines, including test code in `ApiControllerTest.java`, so changes remain traceable after manual review and edits.
 
 **Estimated token usage (this component):** ~150,000–250,000 tokens (combined input + output of the conversation). This is a rough self-reported estimate based on conversation length, not an exact billing figure. Actual processed tokens are higher, because earlier conversation context is re-read on each turn.
@@ -1068,7 +1167,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Ziyue Fang | Leave Study Group, iteration 1 fixes, iteration 2 leave tests and CI | Claude Opus 5.5 (Anthropic)             | ~6,000,000 (iteration 1) + ~1,500,000 (iteration 2, estimate) |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
 | Kevin Chuang | Register Student and T4 audit | OpenAI Codex, ChatGPT | ~1.9M StudyMate + ~800K PrepPal (Codex estimate); ChatGPT unavailable |
-| Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (self-reported estimate) |
+| Ugorji Benjamin Barrah | Study Preference | Claude Opus 5.5 (Anthropic, Claude app) | ~150,000–250,000 (iteration 1, self-reported estimate) + ~3,000,000–5,000,000 (iteration 2, estimate) |
 
 ---
 
