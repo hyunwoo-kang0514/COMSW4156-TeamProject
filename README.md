@@ -1045,7 +1045,7 @@ No other third-party source code is copied into the repository. Libraries and to
 
 Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Projects** board:
 
-- **Project board:** [StudyMate — Iteration 1](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
+- **Project board:** [StudyMate — Iterations 1 & 2](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
 - **Issues:** https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues?q=is%3Aissue
 
 | Issue | Task | Owner |
@@ -1060,6 +1060,13 @@ Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Pro
 | [#17](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/17) | Iteration 1 cleanup: Checkstyle, preference 404 fixes, reports | Ziyue Fang (Tobbs2005) |
 | [#18](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/18) | Document AI usage for every component | All members |
 | [#19](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/19) | Tag the first-iteration release on `main` | All members |
+| [#46](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/46) | Iteration 2 Find / Join: partition, integration and concurrency tests; bug fixes (PRs #36, #42) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#47](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/47) | Iteration 2 Register Student: testing, bug fixes, static analysis audit (PRs #34, #35) | Kevin Chuang (kchua220) |
+| [#48](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/48) | Iteration 2 cloud deployment (Cloud Run + Cloud SQL) and Create Study Group tests (PRs #37, #39, #40) | Hyunwoo Kim (hywkim-brian) |
+| [#49](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/49) | Iteration 2 Leave Study Group: tests, CI reports, API docs (PR #38) | Ziyue Fang (Tobbs2005) |
+| [#50](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/50) | Iteration 2 Study Preference: error handling and documentation (PR #41) | Ugorji Benjamin Barrah (ubb2000) |
+| [#51](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/51) | PrepPal client and client/service end-to-end tests ([preppalAI](https://github.com/hyunwoo-kang0514/preppalAI) PRs #1, #2) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#52](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/52) | Final release: static analysis after report, final reports, release tag (PR #44) | Hyunwoo Kang (hyunwoo-kang0514) |
 
 Every component was developed on its own branch and merged into `main` through a pull request.
 
