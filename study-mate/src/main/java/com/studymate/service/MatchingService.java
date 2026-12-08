@@ -90,11 +90,18 @@ public class MatchingService {
   /**
    * Scores how close the group's capacity is to the student's preferred group size.
    *
+   * <p>A non-positive size on either side is invalid data and earns no points. Input guard
+   * AI-generated (Claude Code), reviewed by Hyunwoo Kang. See README "AI Documentation".
+   *
    * @param studentPrefSize the student's preferred group size
    * @param groupMaxMember the group's maximum number of members
-   * @return 25 if they are equal, 20 if they differ by one, 0 otherwise
+   * @return 25 if they are equal, 20 if they differ by one, 0 otherwise or if either is not
+   *     positive
    */
   int getSizeScore(int studentPrefSize, int groupMaxMember) {
+    if (studentPrefSize <= 0 || groupMaxMember <= 0) {
+      return 0;
+    }
     if (studentPrefSize == groupMaxMember) {
       return 25;
     }
@@ -107,13 +114,22 @@ public class MatchingService {
   /**
    * Scores how many of the student's preferred study styles the group shares.
    *
-   * <p>Study styles are assumed to be unique within each list.
+   * <p>Study styles are assumed to be unique within each list. A student with no preferred style
+   * (null or empty) earns no style points; before this guard the empty list counted as "all
+   * shared" and scored 25 against every group. Guard AI-fixed (Claude Code), reviewed by Hyunwoo
+   * Kang. See README "AI Documentation".
    *
    * @param studentPrefStyles the student's preferred study styles
    * @param groupPrefStyles the group's study styles
    * @return 25 if all of the student's styles are shared, 20 if at least one is, 0 otherwise
    */
   int getStyleScore(List<String> studentPrefStyles, List<String> groupPrefStyles) {
+    if (studentPrefStyles == null
+        || studentPrefStyles.isEmpty()
+        || groupPrefStyles == null
+        || groupPrefStyles.isEmpty()) {
+      return 0;
+    }
     long shared = studentPrefStyles.stream().filter(groupPrefStyles::contains).count();
     if (shared == studentPrefStyles.size()) {
       return 25;
@@ -125,7 +141,10 @@ public class MatchingService {
    * Computes the total weekly minutes in which two sets of time slots overlap.
    *
    * <p>Slots on different days never overlap, and slots that only touch (one ends when the other
-   * starts) count as zero minutes.
+   * starts) count as zero minutes. A null list is treated as having no slots, and a slot with a
+   * missing day, start or end time is skipped (static analysis finding SA-03: preferences store
+   * slots as sent, so such a slot used to make matching throw). Null guards AI-generated (Claude
+   * Code), reviewed by Hyunwoo Kang. See README "AI Documentation".
    *
    * @param studentPreferredStudyTimes the student's available time slots
    * @param groupStudyTimes the group's scheduled time slots
@@ -133,10 +152,16 @@ public class MatchingService {
    */
   long getOverlapMinutes(
           List<TimeSlot> studentPreferredStudyTimes, List<TimeSlot> groupStudyTimes) {
+    if (studentPreferredStudyTimes == null || groupStudyTimes == null) {
+      return 0;
+    }
     long total = 0;
     for (TimeSlot p : studentPreferredStudyTimes) {
+      if (!isComplete(p)) {
+        continue;
+      }
       for (TimeSlot g : groupStudyTimes) {
-        if (p.getDay() != g.getDay()) {
+        if (!isComplete(g) || p.getDay() != g.getDay()) {
           continue;
         }
         // Later start time and earlier end time
@@ -150,6 +175,19 @@ public class MatchingService {
       }
     }
     return total;
+  }
+
+  /**
+   * Checks that a time slot has a day, a start time and an end time.
+   *
+   * @param slot the slot to check
+   * @return true if the slot and all three fields are present
+   */
+  private boolean isComplete(TimeSlot slot) {
+    return slot != null
+        && slot.getDay() != null
+        && slot.getStartTime() != null
+        && slot.getEndTime() != null;
   }
 
   /**

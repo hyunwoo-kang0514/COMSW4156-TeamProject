@@ -508,6 +508,9 @@ public class MatchingServiceTest {
      *
      *  just below 1                 matches                       just above 1
      *  0 < 1                        1 == 1                        2 >= 1
+     *
+     *  Invalid partition (MF-4): capacity 0 is treated as full, so the group is never offered.
+     *  MF-4 AI-generated (Claude Code), reviewed by Hyunwoo Kang.
      * </pre>
      */
     @Nested
@@ -516,7 +519,8 @@ public class MatchingServiceTest {
       @CsvSource({
           "0, 1, false",
           "1, 1, true",
-          "2, 1, true"
+          "2, 1, true",
+          "0, 0, true"
       })
       void boundaries(int currMembers, int maxMembers, boolean expected) {
         assertThat(matchingService.isAlreadyFulled(currMembers, maxMembers)).isEqualTo(expected);
@@ -534,6 +538,10 @@ public class MatchingServiceTest {
      *  Boundary Analysis (test cases will use):
      *
      *  2                3                4                5                6
+     *
+     *  Invalid partitions (MS-6, MS-7): a preferred size or group maximum that is not positive
+     *  earns 0. Boundaries: 0 and -1 are invalid, 1 is the smallest valid size.
+     *  MS-6/MS-7 AI-generated (Claude Code), reviewed by Hyunwoo Kang.
      * </pre>
      */
     @Nested
@@ -544,7 +552,12 @@ public class MatchingServiceTest {
           "4, 3, 20",
           "4, 4, 25",
           "4, 5, 20",
-          "4, 6, 0"
+          "4, 6, 0",
+          "1, 1, 25",
+          "0, 1, 0",
+          "-1, 0, 0",
+          "1, 0, 0",
+          "4, -1, 0"
       })
       void boundaries(int prefSize, int groupMaxMember, int expected) {
         assertThat(matchingService.getSizeScore(prefSize, groupMaxMember)).isEqualTo(expected);
@@ -585,6 +598,33 @@ public class MatchingServiceTest {
       void noneShared() {
         List<String> groupStyles = List.of("independent");
         assertThat(matchingService.getStyleScore(prefStyles, groupStyles)).isEqualTo(0);
+      }
+
+      /**
+       * MY-4 (invalid): a student with no preferred style used to score 25 against every group,
+       * because 0 shared == 0 preferred. AI-generated (Claude Code), reviewed by Hyunwoo Kang.
+       */
+      @Test
+      void emptyStudentStylesScoreZero() {
+        List<String> groupStyles = List.of("collaborative", "focused");
+        assertThat(matchingService.getStyleScore(List.of(), groupStyles)).isEqualTo(0);
+      }
+
+      /** MY-5 (invalid): null lists on either side score 0 instead of throwing. AI-generated
+       * (Claude Code), reviewed by Hyunwoo Kang.
+       */
+      @Test
+      void nullStylesScoreZero() {
+        assertThat(matchingService.getStyleScore(null, List.of("focused"))).isEqualTo(0);
+        assertThat(matchingService.getStyleScore(prefStyles, null)).isEqualTo(0);
+      }
+
+      /** MY-6: a group with no styles shares nothing. AI-generated (Claude Code), reviewed by
+       * Hyunwoo Kang.
+       */
+      @Test
+      void emptyGroupStylesScoreZero() {
+        assertThat(matchingService.getStyleScore(prefStyles, List.of())).isEqualTo(0);
       }
     }
 
@@ -643,6 +683,61 @@ public class MatchingServiceTest {
                 slot(DayOfWeek.MONDAY, 14, 0, 15, 0), slot(DayOfWeek.THURSDAY, 18, 0, 19, 0));
         assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(120);
       }
+
+      /** MO-6: one side has no slots. AI-generated (Claude Code), reviewed by Hyunwoo Kang. */
+      @Test
+      void emptySlotListsOverlapZero() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, List.of())).isEqualTo(0);
+        assertThat(matchingService.getOverlapMinutes(List.of(), pref)).isEqualTo(0);
+      }
+
+      /** MO-7 (invalid): null slot lists count as no slots. AI-generated (Claude Code), reviewed
+       * by Hyunwoo Kang.
+       */
+      @Test
+      void nullSlotListsOverlapZero() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        assertThat(matchingService.getOverlapMinutes(null, pref)).isEqualTo(0);
+        assertThat(matchingService.getOverlapMinutes(pref, null)).isEqualTo(0);
+      }
+
+      /** MO-8 (invalid): a slot that ends before it starts adds no minutes. AI-generated (Claude
+       * Code), reviewed by Hyunwoo Kang.
+       */
+      @Test
+      void invertedSlotOverlapsZero() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        List<TimeSlot> group = List.of(slot(DayOfWeek.MONDAY, 16, 0, 14, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(0);
+      }
+
+      /**
+       * MO-10 (invalid, SA-03): a slot with a missing day or time is skipped instead of throwing,
+       * and the remaining valid slots still count. AI-generated (Claude Code), reviewed by Hyunwoo
+       * Kang.
+       */
+      @Test
+      void incompleteSlotsAreSkipped() {
+        TimeSlot noStart = slot(DayOfWeek.MONDAY, 14, 0, 16, 0);
+        noStart.setStartTime(null);
+        TimeSlot noDay = slot(DayOfWeek.MONDAY, 14, 0, 16, 0);
+        noDay.setDay(null);
+        List<TimeSlot> pref =
+            java.util.Arrays.asList(noStart, null, slot(DayOfWeek.MONDAY, 14, 0, 15, 0));
+        List<TimeSlot> group = List.of(noDay, slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(60);
+      }
+
+      /** MO-9 (boundary): a one-minute overlap is the smallest positive result. AI-generated
+       * (Claude Code), reviewed by Hyunwoo Kang.
+       */
+      @Test
+      void oneMinuteOverlap() {
+        List<TimeSlot> pref = List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        List<TimeSlot> group = List.of(slot(DayOfWeek.MONDAY, 15, 59, 17, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(1);
+      }
     }
 
     /**
@@ -656,6 +751,9 @@ public class MatchingServiceTest {
      *  Boundary Analysis (test cases will use):
      *
      *  0                  1, 59                60, 61, 119           120, 121
+     *
+     *  Invalid partition (MT-5): negative minutes score 0 (boundary -1).
+     *  MT-5 AI-generated (Claude Code), reviewed by Hyunwoo Kang.
      * </pre>
      */
     @Nested
@@ -669,7 +767,8 @@ public class MatchingServiceTest {
           "61, 25",
           "119, 25",
           "120, 30",
-          "121, 30"
+          "121, 30",
+          "-1, 0"
       })
       void boundaries(long overlapMinutes, int expected) {
         assertThat(matchingService.getTimeScore(overlapMinutes)).isEqualTo(expected);
@@ -721,6 +820,43 @@ public class MatchingServiceTest {
 
         assertThat(scores).containsOnlyKeys(openGroup);
         assertThat(scores.get(openGroup)).isEqualTo(80);
+      }
+
+      /** MG-3: no candidates gives an empty score map. AI-generated (Claude Code), reviewed by
+       * Hyunwoo Kang.
+       */
+      @Test
+      void noCandidatesGivesEmptyMap() {
+        Preference preference = new Preference();
+        preference.setPreferredGroupSize(4);
+        preference.setStudyStyles(new ArrayList<>(List.of("focused")));
+        preference.setAvailableTimes(new ArrayList<>());
+        student.setPreference(preference);
+
+        assertThat(matchingService.getScores(student, List.of())).isEmpty();
+      }
+
+      /**
+       * MG-4 (invalid): a student with no styles and no times is scored on size only, so an empty
+       * preference cannot outrank a real match. AI-generated (Claude Code), reviewed by Hyunwoo
+       * Kang.
+       */
+      @Test
+      void emptyPreferenceIsScoredOnSizeOnly() {
+        Preference preference = new Preference();
+        preference.setPreferredGroupSize(4);
+        preference.setStudyStyles(new ArrayList<>());
+        preference.setAvailableTimes(new ArrayList<>());
+        student.setPreference(preference);
+
+        StudyGroup group = new StudyGroup();
+        group.setGroupId(12L);
+        group.setMemberIds(new ArrayList<>(List.of("someone")));
+        group.setMaxMembers(4);
+        group.setStudyStyles(new ArrayList<>(List.of("collaborative", "focused")));
+        group.setSchedules(new ArrayList<>(List.of(slot(DayOfWeek.MONDAY, 14, 0, 16, 0))));
+
+        assertThat(matchingService.getScores(student, List.of(group)).get(group)).isEqualTo(25);
       }
     }
   }

@@ -4,6 +4,8 @@ StudyMate is a REST API that helps students at the same school/course find and j
 
 **GitHub repository:** https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject
 
+**Client repository:** https://github.com/hyunwoo-kang0514/preppalAI. PrepPal is a separate, independent client that uses only the StudyMate HTTP API. Its README explains what the client does, how to build and run it, how to connect it to the hosted service on Cloud Run, how multiple client instances are told apart, and how to run the client/service end-to-end tests.
+
 ## Authors / Team Members
 
 | Name | UNI | Area of responsibility (this iteration) |
@@ -18,58 +20,125 @@ Task tracking: see [Section 11](#11-project-management).
 
 ---
 
-## Run the hosted StudyMate API
+## Use the hosted StudyMate API
 
-StudyMate runs on Google Cloud Run. You can try the hosted API from Cloud Shell without cloning the repository, installing Java, or setting up a database.
+StudyMate runs public on Google Cloud Run and stores its data in PostgreSQL on Cloud SQL. This instruction is assuming that the service is runnning healthy on the gcp server. 
 
-### 1. Sign in with your Columbia email
+### 1. Check the service
 
-Brian is the Google Cloud project owner. Each teammate has already been added to the project using their Columbia email address.
-
-Sign in with your Columbia account to open the [StudyMate Google Cloud project](https://console.cloud.google.com/home/dashboard?project=project-8f4a59fe-6de2-48eb-aa0).
-
-### 2. Call the health endpoint
-
-Click **Activate Cloud Shell** (`>_`) in the top-right corner of the console. Run these commands in the terminal:
+Open the [health endpoint](https://studymate-api-1049323201647.us-east1.run.app/api/health) in a browser, or run the following in a terminal:
 
 ```bash
 export STUDYMATE_URL="https://studymate-api-1049323201647.us-east1.run.app"
-
-curl -i \
-  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
-  "$STUDYMATE_URL/api/health"
+curl -i "$STUDYMATE_URL/api/health"
 ```
 
-Expect HTTP `200` and the message `StudyMate API is running`. The authorization header identifies your Google account to Cloud Run. Opening the service URL directly in a browser can return `403 Forbidden` because the browser does not send that header.
+Expect HTTP `200` and the message `StudyMate API is running`. Use `/api/health` for the demo link.
 
-### 3. Register a test student
+### 2. Example: Registering a student
 
-Run this in the same Cloud Shell terminal. It creates a fictional student in the shared database and uses a timestamp to generate a fresh student ID.
+Create a fictional student in the shared database.
 
 ```bash
 STUDENT_ID="demo-$(date +%s)"
-
-curl -i \
-  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
-  -H "Content-Type: application/json" \
-  -d "{\"studentId\":\"$STUDENT_ID\",\"name\":\"Demo Student\",\"email\":\"$STUDENT_ID@example.com\",\"school\":\"Columbia\",\"major\":\"Computer Science\",\"year\":1}" \
-  "$STUDYMATE_URL/api/students"
+curl -i "$STUDYMATE_URL/api/students" \
+  -H 'Content-Type: application/json' \
+  --data "{
+    \"studentId\": \"$STUDENT_ID\",
+    \"name\": \"Demo Student\",
+    \"email\": \"$STUDENT_ID@example.com\",
+    \"school\": \"Columbia\",
+    \"major\": \"Computer Science\",
+    \"year\": 1
+  }"
 ```
 
-Expect HTTP `201 Created` and a JSON response containing the student's numeric `id` and `apiKey`. Keep the key private. For protected endpoints such as `POST /api/groups`, send both the Google `Authorization` header and `X-API-KEY: <your student apiKey>`. Cloud Run checks the first header, and StudyMate checks the second. See the [example API requests](study-mate/demo/demo.http) for request bodies.
+Expect HTTP `201 Created`. Save the numeric `id` and the `apiKey` from the response. Each client should keep its own registration details and keep the key private.
 
-### Optional — open the health endpoint in a browser
+### 3. Call a protected endpoint
 
-Start an authenticated proxy in Cloud Shell:
+To create a group, replace `YOUR_STUDYMATE_API_KEY` and the sample numeric ID `123` with the values returned in step 2.
 
 ```bash
-gcloud run services proxy studymate-api \
-  --project=project-8f4a59fe-6de2-48eb-aa0 \
-  --region=us-east1 \
-  --port=8080
+curl -i "$STUDYMATE_URL/api/groups" \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-KEY: YOUR_STUDYMATE_API_KEY' \
+  --data '{
+    "creatorStudentId": 123,
+    "name": "Thursday Algorithms",
+    "course": "COMS4156",
+    "maxMembers": 4,
+    "meetingMode": "ONLINE",
+    "studyStyles": ["DISCUSSION"],
+    "schedules": [
+      {"day": "THURSDAY", "startTime": "14:00", "endTime": "16:00"}
+    ]
+  }'
 ```
 
-Leave the command running. Select **Web Preview → Preview on port 8080**, then append `/api/health` to the preview URL. StudyMate serves its health message at `/api/health` and has no homepage at `/`. Press **Ctrl+C** in Cloud Shell when you are done.
+Expect HTTP `200` and a saved group with a `groupId`. See the [API reference](#3-api-reference) for the remaining endpoints.
+
+## Redeploy StudyMate to Cloud Run
+
+Following is instruction of how to update the gcp run (so intended for server-side). These steps update the existing `studymate-api` service and reuse its Cloud SQL database. Use an account with permission to deploy from source and use the runtime service account.
+
+### 1. Select the release code
+
+In Google Cloud Shell, start with a fresh checkout. For a graded release, replace `origin/main` below with the exact Git commit the team approved.
+
+```bash
+git clone https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject.git
+cd COMSW4156-TeamProject
+git switch --detach origin/main
+git rev-parse HEAD
+cd study-mate
+```
+
+Record the printed Git SHA. Run the remaining commands in this same terminal from `study-mate/`, the folder containing `pom.xml`.
+
+### 2. Set the database connection details
+
+```bash
+PROJECT_ID="project-8f4a59fe-6de2-48eb-aa0"
+REGION="us-east1"
+SERVICE="studymate-api"
+INSTANCE="$PROJECT_ID:$REGION:free-trial-first-project"
+DB_URL="jdbc:postgresql:///studymate?cloudSqlInstance=$INSTANCE&socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlRefreshStrategy=lazy"
+```
+
+The runtime account `studymate-run` needs Cloud SQL Client access and permission to read the password secret. Cloud Run supplies the password for PostgreSQL user `studymate_app` from version 1 of `studymate-db-password` in Secret Manager. Keep database passwords and student API keys out of Git.
+
+### 3. Deploy from source
+
+```bash
+gcloud run deploy "$SERVICE" \
+  --project="$PROJECT_ID" \
+  --region="$REGION" \
+  --source=. \
+  --set-build-env-vars=GOOGLE_RUNTIME_VERSION=17 \
+  --service-account="studymate-run@$PROJECT_ID.iam.gserviceaccount.com" \
+  --set-env-vars="DB_URL=$DB_URL,DB_USERNAME=studymate_app,SPRING_JPA_SHOW_SQL=false,SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=5" \
+  --set-secrets="DB_PASSWORD=studymate-db-password:1" \
+  --memory=1Gi \
+  --min-instances=0 \
+  --max-instances=2 \
+  --no-invoker-iam-check
+```
+
+Cloud Build builds the Java app, and Cloud Run deploys a new revision. The last flag keeps the API publicly reachable. StudyMate still checks `X-API-KEY` on its protected endpoints.
+
+### 4. Verify and record the release
+
+```bash
+curl -i https://studymate-api-1049323201647.us-east1.run.app/api/health
+
+gcloud run services describe "$SERVICE" \
+  --project="$PROJECT_ID" \
+  --region="$REGION" \
+  --format='yaml(status.latestReadyRevisionName,status.traffic)'
+```
+
+Confirm the health check returns HTTP `200` without a Google token and the new revision serves 100% of traffic. Record its revision name alongside the Git SHA from step 1. Run the client end-to-end checks against this URL to verify database-backed operations for the final demo.
 
 ## 0. Requirements and Local Environment
 
@@ -105,9 +174,9 @@ cd study-mate
 
 ---
 
-## 1. Implementation Status (this iteration / MVP)
+## 1. Implementation Status (final, iteration 2)
 
-All six operations from the proposal are implemented, unit-tested, and API-tested in this iteration:
+All six operations from the proposal are implemented, unit-tested, API-tested, and deployed on Cloud Run:
 
 | Operation | Method & Path                    | Owner |
 |---|----------------------------------|---|
@@ -120,7 +189,7 @@ All six operations from the proposal are implemented, unit-tested, and API-teste
 | Join Study Group | `POST /api/join`                 | Hyunwoo Kang |
 | Leave Study Group | `POST /api/leave`                | Ziyue Fang |
 
-Known limitations in this iteration:
+Known limitations of the final version:
 
 - `meetingMode` is compared as an exact, case-sensitive string when matching. `POST /api/groups` accepts `IN_PERSON`, `ONLINE`, or `HYBRID`; a preference may also use `ANY`, but until `MatchingService` expands `ANY` to the three group modes, a preference with `ANY` matches no group (see "Changes needed outside preferences" in Section 6).
 - Study styles are compared exactly (including letter case) when scoring. Preferences accept only the eleven allowed styles, in any letter case, and store them as sent; `POST /api/groups` still accepts any text. A group's style counts only if it is spelled exactly like the preference's (for example `DISCUSSION` and `DISCUSSION`).
@@ -154,11 +223,11 @@ All endpoints are under `/api` and return JSON unless noted. Every endpoint exce
 | 1 | `POST /api/students` | nothing | `id` (student database id) and `apiKey` |
 | 2 | `POST /api/` (then `PUT /api/{id}`, `GET /api/{id}`) | step 1; body `id` = the student's `id` | the stored preference |
 | 3 | `POST /api/groups` | step 1 (creator) | `groupId`; the creator is the first member |
-| 4 | `GET /api/find?studentId={id}` | steps 1 and 2 for that student (otherwise `404` / `400`); groups from step 3 for a non-empty list | up to 3 recommended groups |
-| 5 | `POST /api/join` | steps 1 and 3; `find` is optional (a recommendation, not a requirement) | the updated group |
+| 4 | `GET /api/find?studentId={id}` | steps 1 and 2 for that student (otherwise `404` / `400`); the key must belong to that student; groups from step 3 for a non-empty list | up to 3 recommended groups |
+| 5 | `POST /api/join` | steps 1 and 3; the key must belong to the student joining; `find` is optional (a recommendation, not a requirement) | the updated group |
 | 6 | `POST /api/leave` | steps 1 and 3; the key must belong to the student leaving; changes something only after a join | the updated group |
 
-`GET /api/health` needs nothing. `join` and `leave` are both safe to retry. Clients are told apart by their `X-API-KEY`: each client instance registers its own student and sends that key, so two clients acting on the same group see each other's changes but cannot leave on each other's behalf (`403`).
+`GET /api/health` needs nothing. `join` and `leave` are both safe to retry. Clients are told apart by their `X-API-KEY`: each client instance registers its own student and sends that key, so two clients acting on the same group see each other's changes but cannot find, join, or leave on each other's behalf (`403`).
 
 **Errors common to every authenticated endpoint:**
 
@@ -257,12 +326,13 @@ Returns up to three compatible groups, best match first.
 | **Headers** | `X-API-KEY` |
 | **Query** | `studentId` — the student's database `id` (required) |
 | **Success** | `200 OK` — JSON array of up to 3 groups, or `[]` if nothing matches. |
-| **Errors** | `404` — no student with that id.<br>`400` — the student has no preference, or `studentId` is missing; plus the common errors. |
+| **Errors** | `404` — no student with that id.<br>`403 Forbidden` — the key is valid but belongs to a different student; a client can only request its own matches.<br>`400` — the student has no preference, or `studentId` is missing or not a number; plus the common errors. |
+| **Check order** | `401` (key) → `404` (lookup) → `403` (key owner) → `400` (no preference) → matching. |
 | **Side effects** | None — read-only. |
 | **Call order** | The student needs a preference (`POST /api/`). Groups must exist (`POST /api/groups`) for a non-empty result. |
 | **Idempotent?** | Yes — recomputed from current data on every call. |
 
-**How matching works** (`MatchingService`): candidates are recruiting groups with the same school as the student and the same `course` and `meetingMode` as the preference; full groups are skipped. Each candidate is scored out of 80: group size (25 if `maxMembers` equals the preferred size, 20 if within ±1), study styles (25 if every preferred style is shared, 20 if at least one is), and weekly time overlap (30 for ≥ 120 min, 25 for ≥ 60 min, 15 for any overlap). The top three by score are returned.
+**How matching works** (`MatchingService`): candidates are recruiting groups with the same school as the student and the same `course` and `meetingMode` as the preference; full groups are skipped. Each candidate is scored out of 80: group size (25 if `maxMembers` equals the preferred size, 20 if within ±1, 0 if either is not positive), study styles (25 if every preferred style is shared, 20 if at least one is, 0 if the student or group lists none), and weekly time overlap (30 for ≥ 120 min, 25 for ≥ 60 min, 15 for any overlap). The top three by score are returned.
 
 ### `POST /api/join` — Join Study Group
 
@@ -271,8 +341,9 @@ Returns up to three compatible groups, best match first.
 | **Headers** | `X-API-KEY`, `Content-Type: application/json` |
 | **Body** | `{"studentId": 1, "groupId": 3}` — `studentId` is the database `id` |
 | **Success** | `200 OK` — the group with the student added (or unchanged if they were already a member). |
-| **Errors** | `400` — the student or group does not exist, or the group is full (`numMembers >= maxMembers`) or not recruiting; plus the common errors. |
-| **Side effects** | Appends the student's `studentId` to `memberIds`, increments `numMembers`, and saves the group. |
+| **Errors** | `400` — body missing, `studentId`/`groupId` missing, the student or group does not exist, or the group is full (`numMembers >= maxMembers`) or not recruiting; plus the common errors.<br>`403 Forbidden` — the key is valid but belongs to a different student; a client can only add its own student. |
+| **Check order** | `401` (key) → `400` (body) → `400` (lookup) → `403` (key owner) → already a member (`200`) → capacity (`400`). Nothing changes unless every check passes. |
+| **Side effects** | Takes a seat with one atomic `UPDATE` (only while `numMembers < maxMembers` and the group is recruiting), then appends the student's `studentId` to `memberIds` and saves, in one transaction. Concurrent joins from different clients therefore cannot overfill a group: when several clients race for the last seat, one gets `200` and the rest get `400`. |
 | **Call order** | Student and group must exist. `GET /api/find` does **not** need to be called first — its result is only a recommendation. |
 | **Idempotent?** | Yes — joining again returns `200` with the unchanged group and never adds the member twice. |
 
@@ -360,6 +431,8 @@ curl http://localhost:8081/api/3 -H "X-API-KEY: $KEY"
 | `POST /api/groups` with `"creatorStudentId": 999` | `404` `{"error":"Student not found for ID 999"}` | The creator must be registered. |
 | `POST /api/join` into group `2` (2/2 members) | `400` | No capacity left. |
 | `POST /api/join` with a `groupId` that does not exist | `400` | Lookup fails before any change. |
+| `GET /api/find?studentId=1` with student 2's key (`test-key-2`) | `403` | A client can only read its own matches. |
+| `POST /api/join` with `{"studentId":1,"groupId":1}` and student 2's key | `403` | A client can only add its own student to a group. |
 | `POST /api/leave` for student 1 using student 3's key | `403` | A student can only remove themselves. |
 | `POST /api/leave` with `{"studentId":1}` (no `groupId`) | `400` | Both ids are required; rejected before any lookup. |
 | `POST /api/leave` twice in a row | Both `200`; `numMembers` drops once | The second call sees the student is not a member and changes nothing. |
@@ -429,51 +502,6 @@ Fails if any test fails, if Checkstyle finds a single violation, or if PMD finds
 ---
 
 ## 6. Testing
-
-### Create Study Group testing
-
-#### Unit partitions
-
-The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCreationTests.java) call `createStudyGroup()` with shared fixtures. B marks a boundary value. Cases that share a parameterized test use the input in the fourth column to identify the individual invocation.
-
-| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
-|---|---|---|---|---|---|
-| G-U01 | Missing request | Invalid | `null` | Reject before lookup or save | `rejectsNullRequestWithoutLookingUpStudentOrSaving` |
-| G-U02 | Missing or nonpositive creator ID | Invalid | `null`, −1, 0 (B) | Reject before lookup or save | `rejectsMissingOrNonpositiveCreatorId` |
-| G-U03 | Unknown creator | Invalid | ID 7 with no matching record | Report missing student and skip save | `rejectsUnknownCreatorWithoutSaving` |
-| G-U04 | Incomplete creator profile | Invalid | Blank school or null student identifier | Reject and skip save | `rejectsCreatorWithoutRequiredProfileInformation` |
-| G-U05 | Missing name or course | Invalid | Null or blank text | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U06 | Missing or undersized capacity | Invalid | Null or 1 (B: below minimum) | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U07 | Minimum capacity | Valid | 2 (B) | Save group with capacity 2 | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
-| G-U08 | Supported meeting mode | Valid | ONLINE, IN_PERSON, HYBRID with surrounding spaces; capacity 4 | Trim text, save group with creator as first member and recruiting open | `createsGroupWithServerDefaultsAndReturnsRepositoryResult` |
-| G-U09 | Unsupported or missing mode | Invalid | Null, blank, ANY | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U10 | Missing or incomplete schedule | Invalid | Null or empty list (B: zero slots), null slot, missing day/start/end | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U11 | Nonpositive slot duration | Invalid | 14:00–14:00 (B), 16:00–14:00 | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U12 | Same-day overlap | Invalid | Partial overlap in either direction, containing interval, identical slots | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U13 | Compatible time slots | Valid | Monday slots touch at 16:00 (B); Tuesday repeats Monday's hours | Retain all three slots | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
-| G-U14 | Invalid study styles | Invalid | Null or empty list, null or blank entry, duplicate after trimming | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U15 | Mutable request data | Valid | Edit original schedule and clear both input lists after creation | Group retains original schedules and styles | `savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest` |
-| G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
-| G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
-| G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
-
-#### API partitions for `POST /api/groups`
-
-G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/studymate/controller/StudyGroupCreationApiTests.java). The [live HTTP tests](study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java) check persistence and read-back. G-A11 uses [MockMvc and H2](study-mate/src/test/java/com/studymate/FindJoinIntegrationTest.java) to exercise the controller, services, and repositories together.
-
-| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
-|---|---|---|---|---|---|
-| G-A01 | Valid authenticated request | Valid | Registered key, existing creator, complete group | 200 with saved group | `bindsJsonCallsServiceAndReturnsSavedGroup` |
-| G-A02 | Missing key | Invalid | Header omitted | 401; skip creation | `rejectsMissingKeyBeforeCallingService` |
-| G-A03 | Blank key | Invalid | Empty string or one space | 401; skip creation | `rejectsBlankKeyBeforeCallingValidator` |
-| G-A04 | Unknown key | Invalid | `invalid-key` | 401; skip creation | `rejectsKeyWhenValidatorReturnsFalse` |
-| G-A05 | Unknown creator | Invalid | Valid key; creator lookup fails | 404 with error | `mapsMissingStudentToNotFound` |
-| G-A06 | Invalid group fields | Invalid | Service reports capacity below minimum | 400 with validation error | `mapsInvalidGroupToBadRequest` |
-| G-A07 | Unreadable body | Invalid | Empty body, invalid JSON, array, bad ID/day/time | 400 before creation | `rejectsMissingOrMalformedJsonBeforeCallingService` |
-| G-A08 | Unexpected JSON field | Invalid | Server-owned field or misspelling such as `studySytles` | 400 before creation | `rejectsForbiddenOrMisspelledJsonFields` |
-| G-A09 | Unsupported media type | Invalid | `text/plain` | 415 before creation | `rejectsUnsupportedContentType` |
-| G-A10 | Read after creation | Valid | Create group, then find with matching preference | Find response includes created group | `createdGroupIsReturnedByMatchingEndpoint` |
-| G-A11 | Two clients share persisted group data | Valid | Owner creates; second student with a distinct API key searches | 200; returned group ID equals the ID from creation | `findReturnsGroupCreatedThroughApi` |
 
 ### Unit Testing
 - **Frameworks:** JUnit 5 (Jupiter) as the test framework and runner (through Maven Surefire), Mockito for test doubles (`@Mock`/`@InjectMocks` with `MockitoExtension`), AssertJ for fluent assertions, and Spring MockMvc for in-memory HTTP tests of the controller. All come in through `spring-boot-starter-webmvc-test` and `spring-boot-starter-data-jpa-test` in `study-mate/pom.xml`.
@@ -557,8 +585,8 @@ Failsafe too. The recorded PostgreSQL run is in
 
 ### Test Coverage
 - **Tool:** JaCoCo (`jacoco-maven-plugin` 0.8.14), configured in `study-mate/pom.xml`; the report is generated during `./mvnw verify`.
-- **Result:** **91.01% branch coverage (162 of 178 branches)** over all main code, above the 55% target for this iteration (and the 80% target for the next one).
-- **Checked-in reports:** [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml) and [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
+- **Result (final, iteration 2):** in CI, the full suite (536 Surefire tests plus 56 PostgreSQL Failsafe tests) reaches **97.97% branch coverage (241 of 246 branches)**. Locally, `./mvnw verify` without the PostgreSQL profile reaches 96.34% (237 of 246). Both are above the 80% target.
+- **Checked-in reports:** final: [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) and [reports/t4-final/jacoco-coverage.xml](reports/t4-final/jacoco-coverage.xml); CI: [reports/ci/pr44-d0bdd3e/site/jacoco/](reports/ci/pr44-d0bdd3e/site/jacoco/jacoco.csv). Iteration 1 (91.01%, 162 of 178 branches): [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv) and [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
 
 ### Bugs found by the tests and fixed
 - `POST /api/join` had two `@RequestBody` parameters and failed over real HTTP; it now takes a `JoinGroupRequest`.
@@ -568,6 +596,52 @@ Failsafe too. The recorded PostgreSQL run is in
 - `POST /api/` crashed on every call (Hibernate could not save a `@MapsId` entity with a preset id); the service now attaches the student and saves a managed entity.
 - Missing students or preferences on `POST /api/`, `PUT /api/{id}`, and `GET /api/{id}` returned `500`; they now return `404`.
 - The local H2 seed did not advance the id counters, so registering a student or creating a group on the demo database failed with a primary-key error; the seed now restarts the counters.
+
+### Create Study Group testing (Iteration 2)
+
+#### Unit partitions
+
+The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCreationTests.java) call `createStudyGroup()` with shared fixtures. B marks a boundary value. Cases that share a parameterized test use the input in the fourth column to identify the individual invocation.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| G-U01 | Missing request | Invalid | `null` | Reject before lookup or save | `rejectsNullRequestWithoutLookingUpStudentOrSaving` |
+| G-U02 | Missing or nonpositive creator ID | Invalid | `null`, −1, 0 (B) | Reject before lookup or save | `rejectsMissingOrNonpositiveCreatorId` |
+| G-U03 | Unknown creator | Invalid | ID 7 with no matching record | Report missing student and skip save | `rejectsUnknownCreatorWithoutSaving` |
+| G-U04 | Incomplete creator profile | Invalid | Blank school or null student identifier | Reject and skip save | `rejectsCreatorWithoutRequiredProfileInformation` |
+| G-U05 | Missing name or course | Invalid | Null or blank text | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U06 | Missing or undersized capacity | Invalid | Null or 1 (B: below minimum) | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U07 | Minimum capacity | Valid | 2 (B) | Save group with capacity 2 | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
+| G-U08 | Supported meeting mode | Valid | ONLINE, IN_PERSON, HYBRID with surrounding spaces; capacity 4 | Trim text, save group with creator as first member and recruiting open | `createsGroupWithServerDefaultsAndReturnsRepositoryResult` |
+| G-U09 | Unsupported or missing mode | Invalid | Null, blank, ANY | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U10 | Missing or incomplete schedule | Invalid | Null or empty list (B: zero slots), null slot, missing day/start/end | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U11 | Nonpositive slot duration | Invalid | 14:00–14:00 (B), 16:00–14:00 | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U12 | Same-day overlap | Invalid | Partial overlap in either direction, containing interval, identical slots | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U13 | Compatible time slots | Valid | Monday slots touch at 16:00 (B); Tuesday repeats Monday's hours | Retain all three slots | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
+| G-U14 | Invalid study styles | Invalid | Null or empty list, null or blank entry, duplicate after trimming | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U15 | Mutable request data | Valid | Edit original schedule and clear both input lists after creation | Group retains original schedules and styles | `savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest` |
+| G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
+| G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
+| G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
+| G-U19 | Registered creator at or just above the minimum positive ID | Valid | 1 (B: minimum), 2 (B: one above) | Save group with the creator as its first member | `acceptsRegisteredCreatorAtPositiveIdBoundary` |
+
+#### API partitions for `POST /api/groups`
+
+G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/studymate/controller/StudyGroupCreationApiTests.java). The [live HTTP tests](study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java) check persistence and read-back. G-A11 uses [MockMvc and H2](study-mate/src/test/java/com/studymate/FindJoinIntegrationTest.java) to exercise the controller, services, and repositories together.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| G-A01 | Valid authenticated request | Valid | Registered key, existing creator, complete group | 200 with saved group | `bindsJsonCallsServiceAndReturnsSavedGroup` |
+| G-A02 | Missing key | Invalid | Header omitted | 401; skip creation | `rejectsMissingKeyBeforeCallingService` |
+| G-A03 | Blank key | Invalid | Empty string or one space | 401; skip creation | `rejectsBlankKeyBeforeCallingValidator` |
+| G-A04 | Unknown key | Invalid | `invalid-key` | 401; skip creation | `rejectsKeyWhenValidatorReturnsFalse` |
+| G-A05 | Unknown creator | Invalid | Valid key; creator lookup fails | 404 with error | `mapsMissingStudentToNotFound` |
+| G-A06 | Invalid group fields | Invalid | Service reports capacity below minimum | 400 with validation error | `mapsInvalidGroupToBadRequest` |
+| G-A07 | Unreadable body | Invalid | Empty body, invalid JSON, array, bad ID/day/time | 400 before creation | `rejectsMissingOrMalformedJsonBeforeCallingService` |
+| G-A08 | Unexpected JSON field | Invalid | Server-owned field or misspelling such as `studySytles` | 400 before creation | `rejectsForbiddenOrMisspelledJsonFields` |
+| G-A09 | Unsupported media type | Invalid | `text/plain` | 415 before creation | `rejectsUnsupportedContentType` |
+| G-A10 | Read after creation | Valid | Create group, then find with matching preference | Find response includes created group | `createdGroupIsReturnedByMatchingEndpoint` |
+| G-A11 | Two clients share persisted group data | Valid | Owner creates; second student with a distinct API key searches | 200; returned group ID equals the ID from creation | `findReturnsGroupCreatedThroughApi` |
 
 ### Leave Study Group testing (Iteration 2)
 
@@ -685,6 +759,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `FindJoinIntegrationTest` | MockMvc internal integration tests with the real controller, services, JPA repositories, and H2. Students, preferences, and groups are created through the real HTTP endpoints. |
 | `LiveStudyMateApiTests` | Real HTTP to a random-port server with H2. Covers `GET /api/find` with real classes. |
 | `PostgresStudyMateApiIt` | Inherits `LiveStudyMateApiTests`, so the find scenarios also run against PostgreSQL. `registrationJoinAndLeaveCommitOverHttp` joins over HTTP and checks the committed membership with SQL. |
+| `ConcurrentJoinApiTests` | Multiple clients and persistence. Real HTTP to a random-port server with its own H2 database. Each client registers its own student and key, the join requests are released together from separate threads, and the committed group row is read back from the database afterwards. |
 
 #### Unit test partitions
 
@@ -697,6 +772,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MF-1` | Members below max (0 of 1) | `false`; group can be recommended | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`0, 1`) |
 | `MF-2` | Members at max (1 of 1) | `true`; group excluded | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`1, 1`) |
 | `MF-3` | Members above max (2 of 1) | `true`; group excluded | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`2, 1`) |
+| `MF-4` | Invalid capacity (0 of 0) | `true`; never offered | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`0, 0`) |
 
 **`MatchingService.getSizeScore(preferredSize, groupMaxMembers)`** (preferred size 4)
 
@@ -707,6 +783,8 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MS-3` | Max equal to preferred (4) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 4`) |
 | `MS-4` | Max 1 above preferred (5) | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 5`) |
 | `MS-5` | Max at least 2 above preferred (6) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 6`) |
+| `MS-6` | Smallest valid size on both sides (1, 1) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`1, 1`) |
+| `MS-7` | Invalid: preferred size or group max not positive (0, −1) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`0, 1`), (`-1, 0`), (`1, 0`), (`4, -1`) |
 
 **`MatchingService.getStyleScore(preferredStyles, groupStyles)`** (preferred `[collaborative, focused]`)
 
@@ -715,6 +793,9 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MY-1` | Group shares all preferred styles | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.allShared` |
 | `MY-2` | Group shares some preferred styles | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.someShared` |
 | `MY-3` | Group shares no preferred style | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.noneShared` |
+| `MY-4` | Invalid: student lists no style (`[]`) | `0` (was `25` — bug, see below) | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.emptyStudentStylesScoreZero` |
+| `MY-5` | Invalid: either list is `null` | `0`, no exception | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.nullStylesScoreZero` |
+| `MY-6` | Group lists no style (`[]`) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.emptyGroupStylesScoreZero` |
 
 **`MatchingService.getOverlapMinutes(preferredSlots, groupSlots)`** (student slot Monday 14:00–16:00)
 
@@ -725,6 +806,11 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MO-3` | Partial overlap (Monday 15:00–17:00) | `60` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.partialOverlap` |
 | `MO-4` | Group slot inside student slot (Monday 14:30–15:30) | `60` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.containedOverlap` |
 | `MO-5` | Several overlapping slots (Monday and Thursday, 60 minutes each) | `120`; overlaps are summed | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.severalSlotsSummed` |
+| `MO-6` | Either side has no slots (`[]`) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.emptySlotListsOverlapZero` |
+| `MO-7` | Invalid: either list is `null` | `0`, no exception | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.nullSlotListsOverlapZero` |
+| `MO-8` | Invalid: group slot ends before it starts (16:00–14:00) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.invertedSlotOverlapsZero` |
+| `MO-9` | Boundary: overlap of exactly 1 minute (15:59–17:00) | `1` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.oneMinuteOverlap` |
+| `MO-10` | Invalid: a `null` slot, or a slot with no day or no start time (SA-03) | Skipped; the valid slots still count (`60`) | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.incompleteSlotsAreSkipped` |
 
 **`MatchingService.getTimeScore(overlapMinutes)`**
 
@@ -734,6 +820,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MT-2` | 0 < minutes < 60 (1, 59) | `15` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`1`, `59`) |
 | `MT-3` | 60 ≤ minutes < 120 (60, 61, 119) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`60`, `61`, `119`) |
 | `MT-4` | minutes ≥ 120 (120, 121) | `30` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`120`, `121`) |
+| `MT-5` | Invalid: negative minutes (−1) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`-1`) |
 
 **`MatchingService.getScores(student, candidates)`**
 
@@ -741,6 +828,8 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 |---|---|---|---|
 | `MG-1` | Full group (2 of 2) | Not in the score map | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.fullGroupExcludedAndOpenGroupScored` |
 | `MG-2` | Open group (1 of 4) with matching size, styles, and a 2-hour slot | Scored `25 + 25 + 30 = 80` | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.fullGroupExcludedAndOpenGroupScored` |
+| `MG-3` | No candidates | Empty map | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.noCandidatesGivesEmptyMap` |
+| `MG-4` | Invalid: preference with no styles and no times | Scored on size only (`25`) | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.emptyPreferenceIsScoredOnSizeOnly` |
 
 **`MatchingService.findCompatibleStudyGroups(student)`**
 
@@ -766,6 +855,14 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 |---|---|---|---|
 | `JG-1` | New student joins a group | Student ID added to `memberIds`, `numMembers` + 1, group saved once | `StudyGroupServiceTest.joinGroup` |
 
+**`StudyGroupService.joinGroupAtomically(student, groupId)`** (used by `POST /api/join`)
+
+| ID | Input / partition | Expected result | Test class and method |
+|---|---|---|---|
+| `JG-2` | Seat reserved, new student | Student ID added to `memberIds`; `numMembers` + 1 comes from the atomic `UPDATE`; group saved once | `StudyGroupServiceTest.JoinGroupAtomic.seatReservedAddsMemberAndSaves` |
+| `JG-3` | No seat left when the `UPDATE` runs (full, not recruiting, or missing) | `null`; nothing read or saved | `StudyGroupServiceTest.JoinGroupAtomic.noSeatLeftReturnsNullAndSavesNothing` |
+| `JG-4` | Seat reserved, but the same student got in first through a concurrent request | Seat given back; no duplicate ID | `StudyGroupServiceTest.JoinGroupAtomic.concurrentDuplicateJoinGivesSeatBack` |
+
 #### API partitions
 
 Each row lists the `ApiControllerTest` method (mocked services) and, where one exists, the test that runs the same case with real classes.
@@ -775,12 +872,13 @@ Each row lists the `ApiControllerTest` method (mocked services) and, where one e
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
 | `F1` | Invalid API key | `401` | `ApiControllerTest.findCompatibleStudyGroupsWithInvalidApiKeyReturnsUnauthorized`; `FindJoinIntegrationTest.Find.findReturnUnauthorized` |
-| `F2` | Unknown student | `404` | `ApiControllerTest.findCompatibleStudyGroupsWithNonExistentStudentReturnsNotFound`; `FindJoinIntegrationTest.Find.findReturnNotFound`; `LiveStudyMateApiTests.matchingRejectsUnknownStudentsAndStudentsWithoutPreferences` |
+| `F2` | Unknown student, including boundaries `0` and `-1` (below the smallest id, 1) and `Long.MAX_VALUE` | `404` | `ApiControllerTest.findCompatibleStudyGroupsWithNonExistentStudentReturnsNotFound`; `FindJoinIntegrationTest.Find.findReturnNotFound`, `findWithNonPositiveStudentIdReturnsNotFound`; `LiveStudyMateApiTests.matchingRejectsUnknownStudentsAndStudentsWithoutPreferences` |
 | `F3` | Student without a preference | `400` | `ApiControllerTest.findCompatibleStudyGroupsWithoutPreferenceReturnsBadRequest`; `FindJoinIntegrationTest.Find.findReturnBadRequest`; `LiveStudyMateApiTests.matchingRejectsUnknownStudentsAndStudentsWithoutPreferences` |
 | `F4` | No compatible group | `200` with `[]` | `ApiControllerTest.findCompatibleStudyGroupsWithNoCompatibleGroupsReturnsEmptyList`; `LiveStudyMateApiTests.matchingReturnsEmptyListWhenNoGroupsExist`, `matchingExcludesDifferentCoursesModesSchoolsClosedAndFullGroups` |
 | `F5` | At least one compatible group | `200` with the ranked list | `ApiControllerTest.findCompatibleStudyGroupsSuccessReturnsRankedMatches`; `FindJoinIntegrationTest.Find.findReturnsGroupCreatedThroughApi`; `LiveStudyMateApiTests.createdGroupIsReturnedByMatchingEndpoint`, `matchingReturnsOnlyTopThreeGroupsInScoreOrder` |
 | `F6` | Missing `X-API-KEY` header | `400` from Spring before the handler | `FindJoinIntegrationTest.Find.findWithoutApiKeyHeaderReturnsBadRequest` |
 | `F7` | Non-numeric `studentId` | `400` from Spring before the handler | `FindJoinIntegrationTest.Find.findWithNonNumericStudentIdReturnsBadRequest` |
+| `F8` | Valid key of a different student (two clients) | `403`; matching never runs; the owner's own key still gets `200` | `ApiControllerTest.findCompatibleStudyGroupsWithAnotherStudentsKeyReturnsForbidden`; `FindJoinIntegrationTest.Find.findForAnotherStudentReturnsForbidden` |
 
 `LiveStudyMateApiTests` already covers `F2`–`F5` with real classes, and `PostgresStudyMateApiIt` reruns those tests against PostgreSQL.
 
@@ -789,23 +887,31 @@ Each row lists the `ApiControllerTest` method (mocked services) and, where one e
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
 | `J1` | Invalid API key | `401` | `ApiControllerTest.joinStudyGroupWithInvalidApiKeyReturnsUnauthorized`; `FindJoinIntegrationTest.Join.joinWithoutValidApiKey` |
-| `J2` | Unknown student | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentStudentReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistStudentId` |
-| `J3` | Unknown group | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentGroupReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistGroupId` |
+| `J2` | Unknown student, including boundaries `0` and `-1` | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentStudentReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistStudentId`, `joinWithNonPositiveIdsReturnsBadRequest` |
+| `J3` | Unknown group, including boundaries `0` and `-1` | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentGroupReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistGroupId`, `joinWithNonPositiveIdsReturnsBadRequest` |
 | `J4` | Student already a member | `200`; idempotent, no duplicate member | `ApiControllerTest.joinStudyGroupWhenAlreadyMemberIsIdempotentAndReturnsOk`; `FindJoinIntegrationTest.Join.joinGroupAndIsAlreadyMember` |
-| `J5` | Group cannot be joined (full or not recruiting) | `400` | `ApiControllerTest.joinStudyGroupWhenGroupFullReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinGroupNotAvailableGroupSize` (full). The not-recruiting case is covered by `CJ-4`. |
+| `J5` | Group cannot be joined (full or not recruiting). Boundary: max 3 with 2 members accepts one more (at max, `200`), then rejects the next (above max, `400`) | `400` | `ApiControllerTest.joinStudyGroupWhenGroupFullReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinGroupNotAvailableGroupSize` (full), `joinFillsLastSeatThenRejects` (below/at/above max). The not-recruiting case is covered by `CJ-4` and `JG-3`. |
 | `J6` | Valid join | `200`; member added and saved | `ApiControllerTest.joinStudyGroupSuccessAddsMemberAndReturnsOk`; `FindJoinIntegrationTest.Join.joinGroupAndIsAlreadyMember` and `joinGroupNotAvailableGroupSize` (first join); `PostgresStudyMateApiIt.registrationJoinAndLeaveCommitOverHttp` |
+| `J7` | Valid key of a different student (two clients) | `403`; group unchanged; the owner's own key still gets `200` | `ApiControllerTest.joinStudyGroupWithAnotherStudentsKeyReturnsForbidden`; `FindJoinIntegrationTest.Join.joinWithAnotherStudentsKeyReturnsForbidden` |
 | `J8a` | Missing request body | `400` | `ApiControllerTest.joinStudyGroupWithMissingBodyReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithoutRequest` |
 | `J8b` | Missing `studentId` | `400` before any database lookup | `ApiControllerTest.joinStudyGroupWithMissingStudentIdReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithoutStudentId` |
 | `J8c` | Missing `groupId` | `400` before any database lookup | `ApiControllerTest.joinStudyGroupWithMissingGroupIdReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithoutGroupId` |
+| `J9` | Seat was free at the check but taken by another client before the update | `400` | `ApiControllerTest.joinStudyGroupWhenLastSeatTakenConcurrentlyReturnsBadRequest` |
+| `J10` | Six clients, each with its own key, race for the last seat of a group (max 2) | Exactly one `200`, five `400`; the committed row has 2 members | `ConcurrentJoinApiTests.manyClientsRaceForLastSeatAndOnlyOneWins` |
+| `J11` | One client sends the same join four times at once | All `200`; the student is stored once and `numMembers` rises by 1 | `ConcurrentJoinApiTests.sameClientJoiningConcurrentlyIsStoredOnce` |
 
 #### Internal integration tests
 
-`FindJoinIntegrationTest` runs `ApiController`, the services (`StudentService`, `PreferenceService`, `StudyGroupService`, `MatchingService`, `StudyMateApiService`), the JPA repositories, and H2 together with no mocks. It reuses the `ApiControllerTest` scenarios (`F1`–`F7`, `J1`–`J8c`) with the mocks replaced by real classes, and creates every student, preference, and group through the real endpoints. Find is also covered against real PostgreSQL through `PostgresStudyMateApiIt`, which inherits the `LiveStudyMateApiTests` find scenarios.
+`FindJoinIntegrationTest` runs `ApiController`, the services (`StudentService`, `PreferenceService`, `StudyGroupService`, `MatchingService`, `StudyMateApiService`), the JPA repositories, and H2 together with no mocks. It reuses the `ApiControllerTest` scenarios (`F1`–`F8`, `J1`–`J8c`) with the mocks replaced by real classes, and creates every student, preference, and group through the real endpoints. `ConcurrentJoinApiTests` adds `J10`–`J11` over real HTTP and integrates the atomic seat `UPDATE` in `StudyGroupRepository` with the database's row locking. Find is also covered against real PostgreSQL through `PostgresStudyMateApiIt`, which inherits the `LiveStudyMateApiTests` find scenarios.
 
 #### Find/join defects and verification
 
 - **Over-capacity groups recommended.** `isAlreadyFulled` compared `currMembers == maxMembers`, so a group with more members than its maximum was not treated as full and was still recommended. The boundary case for members above max (`MF-3`) found it. The method now uses `>=`.
 - **Missing join ids returned `500`.** `POST /api/join` with a missing `studentId` or `groupId` passed `null` to `findById` and returned `500`. The controller now returns `400` before any database lookup, and a missing body is also `400` (`@RequestBody(required = false)`). Found by `J8a`–`J8c`.
+- **Concurrent joins overfilled a group.** `joinGroup` read the group, checked capacity, and saved it, with nothing stopping two requests from passing the check together. Against the old code, `J10` showed five of six clients getting `200` for a group with one open seat. The endpoint now calls `StudyGroupService.joinGroupAtomically`, which takes the seat with a single conditional `UPDATE` (`StudyGroupRepository.reserveSeat`) inside a transaction, so only one client wins. `J11` checks that the same student racing itself is still stored once.
+- **Any valid key could act for any student.** `GET /api/find` and `POST /api/join` only checked that the key existed, so one client could read another student's matches or add another student to a group. Both now return `403` unless the key belongs to the student in the request, like `POST /api/leave`. Found by `F8` and `J7`.
+- **Students with no study style scored full style points.** `getStyleScore` returned `25` when the student listed no style, because `0` shared equals `0` preferred, so an empty preference outranked real matches. A null list threw an exception (a `500` from `/api/find`). Both now score `0`. Found by `MY-4`, `MY-5`, and `MG-4`.
+- **Incomplete time slots crashed matching (static analysis SA-03).** Preferences store time slots as sent, and `getOverlapMinutes` dereferenced the start and end times of every slot on a matching day, so a slot with a missing time made `GET /api/find` fail. Incomplete slots are now skipped. Checked by `MO-10`.
 
 ### Study Preference testing (Iteration 2)
 
@@ -920,12 +1026,43 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 
 ---
 
+### Deployed API verification (Cloud Run and Cloud SQL)
+
+From the repository root, run the [GCP verification script](study-mate/scripts/verify-gcp-api.py) with Python 3:
+
+```bash
+python3 study-mate/scripts/verify-gcp-api.py
+```
+
+The script calls the [public deployment](https://studymate-api-1049323201647.us-east1.run.app/api/health) from outside GCP. Each run creates three fictional students, one preference, and one group in the hosted database under a unique course name. These records remain after the run. The test keeps student keys in memory and exits with an error if an expected status or membership check fails.
+
+**Recorded run, December 7, 2026.** All 17 requests completed with the expected status. Course `GCP-164c76814521`, group ID `11`, searching student database ID `28`.
+
+| Operation | Expected | Observed |
+|---|---|---|
+| Check health and register owner, member, and visitor | 200; three 201 responses with distinct keys | Passed |
+| Create with capacity 1, then with capacity 2 | 400; then 200 with only the owner in the group | Passed |
+| Find using an invalid key, an unknown ID, and a student without preferences | 401, 404, 400 respectively | Passed |
+| Save the member’s matching preference, then find the owner’s group | 201; then 200 with group 11 and one member | Passed |
+| Join with an invalid key, join with the member’s key, then repeat | 401; then 200 twice, with exactly the owner and member both times | Passed |
+| Attempt to join the full group as the visitor | 400 | Passed |
+| Leave as the member, then find again in a separate request | 200 twice; both responses show only the owner | Passed |
+
+The recorded read-back used the deployed API. For an independent database check, open the `studymate` database in Cloud SQL Studio and run the query below, substituting the group ID printed by a fresh run. Expect one row with `num_members = 1` and the test owner's student identifier. This SQL check was not executed in the recorded run.
+
+```sql
+SELECT g.group_id, g.num_members, m.member_ids
+FROM study_group AS g
+LEFT JOIN study_group_member_ids AS m ON m.study_group_group_id = g.group_id
+WHERE g.group_id = 11;
+```
+
 ## 8. Style Checking + Self-Documenting Code
 
 - **Tool:** Checkstyle, via `maven-checkstyle-plugin` 3.6.0 (Checkstyle 9.3).
 - **Ruleset:** the bundled **`google_checks.xml`** (Google Java Style).
 - **Configuration:** `study-mate/pom.xml`. It checks both `src/main` and `src/test` (`includeTestSourceDirectory=true`) and counts every Google-style warning as a violation (`violationSeverity=warning`), so `./mvnw verify` fails unless the whole codebase is clean.
-- **Latest report:** [reports/checkstyle-report.txt](reports/checkstyle-report.txt) (summary) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml) (full output). **Result: 0 violations across all 35 Java files.**
+- **Latest report (final, iteration 2):** [reports/t4-final/checkstyle-result.xml](reports/t4-final/checkstyle-result.xml). **Result: 0 violations** across all main and test sources. The CI copy for the release is under [reports/ci/](reports/ci/). The iteration 1 reports remain at [reports/checkstyle-report.txt](reports/checkstyle-report.txt) and [reports/checkstyle-result.xml](reports/checkstyle-result.xml).
 - Code was formatted with google-java-format (via `com.spotify.fmt:fmt-maven-plugin`, which is not part of the build). To reformat after editing:
   ```bash
   ./mvnw com.spotify.fmt:fmt-maven-plugin:2.25:format
@@ -939,8 +1076,9 @@ All 9/9 matched the documented contract in Section 3. The same 9 cases are autom
 **Self-documenting code:** classes and methods use descriptive names (`findCompatibleStudyGroups`, `isMember`, `canJoin`, `joinGroup`, `leaveGroup`, `validateApiKey`). Every class has a Javadoc header, and public methods document their parameters, return values, and status codes. Inline comments explain the reasoning where it is not obvious, such as the idempotency short-circuits in join/leave and the scoring rules in `MatchingService`.
 
 ### Static Analysis
-- **Tool:** PMD 7.17.0 (`maven-pmd-plugin` 3.28.0), default ruleset, run during `./mvnw verify`.
-- **T4 pre-fix evidence:** [Static analysis report](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). Codex's source review found SA-01 through SA-05. The report records the rules, commands, prompt, revision, and proposed fixes. The team will produce an after report once the fixes land.
+- **Tools:** PMD 7.17.0 (`maven-pmd-plugin` 3.28.0) with the default ruleset, run in CI and during `./mvnw verify`. For the T4 before/after reports we also used PMD's stricter Error Prone and Multithreading categories, SpotBugs 4.9.8 (Max effort, Low threshold, default detectors), and an AI-assisted source review for real bugs. No checks were disabled. The stricter PMD categories only reported 5 style advisories (literals in `if` conditions, one duplicate literal, a method-local `HashMap`), so the AI review was added to look for genuine bugs.
+- **Before (pre-fix):** [before.txt](reports/static-analysis-t4/before.txt), [default PMD](reports/static-analysis-t4/pmd-default.xml), [broader PMD](reports/static-analysis-t4/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/spotbugs.xml). The source review found SA-01 to SA-05. The report records the rules, commands, prompt, revision, and proposed fixes.
+- **After (post-fix):** [after.txt](reports/static-analysis-t4/after.txt) with [default PMD](reports/static-analysis-t4/after/pmd-default.xml), [broader PMD](reports/static-analysis-t4/after/pmd-broader.xml), and [SpotBugs](reports/static-analysis-t4/after/spotbugs.xml), run with the same commands. Fixed: SA-01 (missing join IDs), SA-02 for join (concurrent joins overfilling a group), SA-03 in matching (incomplete time slots), and SA-04 (over-capacity groups recommended). Each fix has a regression test, and re-applying the review criteria no longer reports these findings. Still open: SA-02 for leave, SA-03 validation on the preference side, and SA-05 (group text length). The after report gives each owner and the remaining fix.
 
 ---
 
@@ -966,7 +1104,7 @@ The job starts a PostgreSQL 17 service container and runs these steps from `stud
 3. Download the `ci-reports-<sha>` artifact from the run page for the raw reports.
 4. To reproduce CI locally, run the same commands from `study-mate/`, with the PostgreSQL environment from Section 6 for the Failsafe suite. Then run `scripts/ci-summary.sh` for the same table.
 
-**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. That includes the run for the tagged release.
+**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. [`reports/ci/pr44-d0bdd3e/`](reports/ci/pr44-d0bdd3e/ci-summary.md) is the run for the iteration 2 release code (PR #44, run 47974924473). The tagged release commit differs from it only by these committed report files. The CI run on the release tag itself is listed under **Actions → CI**.
 
 ---
 
@@ -998,7 +1136,7 @@ No other third-party source code is copied into the repository. Libraries and to
 
 Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Projects** board:
 
-- **Project board:** [StudyMate — Iteration 1](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
+- **Project board:** [StudyMate — Iterations 1 & 2](https://github.com/users/hyunwoo-kang0514/projects/1/views/1) (public and linked to this repository, so the Mentor and Instructor can view it without an invite). Each issue shows its assignee, status (Todo / In Progress / Done) and linked pull requests.
 - **Issues:** https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues?q=is%3Aissue
 
 | Issue | Task | Owner |
@@ -1013,6 +1151,13 @@ Tasks for each team member are tracked with **GitHub Issues** and a **GitHub Pro
 | [#17](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/17) | Iteration 1 cleanup: Checkstyle, preference 404 fixes, reports | Ziyue Fang (Tobbs2005) |
 | [#18](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/18) | Document AI usage for every component | All members |
 | [#19](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/19) | Tag the first-iteration release on `main` | All members |
+| [#46](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/46) | Iteration 2 Find / Join: partition, integration and concurrency tests; bug fixes (PRs #36, #42) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#47](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/47) | Iteration 2 Register Student: testing, bug fixes, static analysis audit (PRs #34, #35) | Kevin Chuang (kchua220) |
+| [#48](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/48) | Iteration 2 cloud deployment (Cloud Run + Cloud SQL) and Create Study Group tests (PRs #37, #39, #40) | Hyunwoo Kim (hywkim-brian) |
+| [#49](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/49) | Iteration 2 Leave Study Group: tests, CI reports, API docs (PR #38) | Ziyue Fang (Tobbs2005) |
+| [#50](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/50) | Iteration 2 Study Preference: error handling and documentation (PR #41) | Ugorji Benjamin Barrah (ubb2000) |
+| [#51](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/51) | PrepPal client and client/service end-to-end tests ([preppalAI](https://github.com/hyunwoo-kang0514/preppalAI) PRs #1, #2) | Hyunwoo Kang (hyunwoo-kang0514) |
+| [#52](https://github.com/hyunwoo-kang0514/COMSW4156-TeamProject/issues/52) | Final release: static analysis after report, final reports, release tag (PR #44) | Hyunwoo Kang (hyunwoo-kang0514) |
 
 Every component was developed on its own branch and merged into `main` through a pull request.
 
@@ -1041,6 +1186,16 @@ Every component was developed on its own branch and merged into `main` through a
 **Claude attribution:** AI-authored or AI-debugged portions described in this Claude section are marked inline with a comment (e.g., `// AI-generated (Claude Code)` / `// AI-fixed (Claude Code)`) at the top of each affected file or at the specific changed lines, including test code (`ApiControllerTest.java`, the updated `joinGroup` test in `StudyGroupServiceTest.java`), so changes are traceable even after manual review/edits.
 
 **Estimated token usage (this component, this session):** ~400,000–600,000 tokens (combined input + output, including tool/command output consumed as context). This is a rough self-reported estimate based on session length and complexity, not an exact billing figure — for the precise number, pull actual usage from the Claude Code session cost report (`/cost`) or the Anthropic Console usage dashboard tied to the account used.
+
+**Iteration 2 (Claude Code, Claude Opus 5.5, CLI, Hyunwoo Kang's account).** Code written without AI is not marked: `MatchingService` and `MatchingServiceTest` were written by Hyunwoo Kang, and so were the iteration 2 partition tests in `MatchingServiceTest`, `StudyGroupServiceTest` (`CanJoin`) and most of `FindJoinIntegrationTest` (its AI-generated helpers are marked). Claude Code was used for the following, each marked inline with `AI-generated (Claude Code)` or `AI-fixed (Claude Code)` and reviewed by Hyunwoo Kang:
+- Reviewed the find/join component against the T4 rubric, then found and fixed three defects listed under [Find/join defects and verification](#findjoin-defects-and-verification): concurrent joins overfilling a group (`StudyGroupRepository.reserveSeat`, `StudyGroupService.joinGroupAtomically`), missing key-ownership checks on find and join (`ApiController`), and the empty-style score (`MatchingService.getStyleScore`, plus input guards in `getSizeScore` and `getOverlapMinutes`).
+- Added the invalid and boundary partitions `MF-4`, `MS-6`–`MS-7`, `MY-4`–`MY-6`, `MO-6`–`MO-10`, `MT-5`, `MG-3`–`MG-4`, `JG-2`–`JG-4`, `F8`, `J7`, `J9`–`J11`, the `0`/`-1` cases of `F2`/`J2`/`J3`, and the `J5` last-seat boundary. Wrote `ConcurrentJoinApiTests` (whole class) and updated `api-test-find-join.sh` and the README tables for find/join.
+
+Representative prompts (translated from Korean):
+- "Fetch the latest main, then check my part, find and join, against this rubric." (rubric pasted)
+- "Fix everything you listed, only for find and join, without conflicting with teammates' code, and document the partitions so nothing loses points. Write what was changed in the commit message."
+
+**Token usage (iteration 2):** about 50,000 tokens (input + output, estimate).
 
 ### Leave Study Group component (Ziyue Fang)
 
@@ -1098,6 +1253,7 @@ OpenAI Codex also helped organize the create-group tests into nested suites, add
 - `api/PostgresStudyMateApiIt.java`, PostgreSQL test configuration, and Maven/CI settings for running API tests against PostgreSQL.
 - README documentation covering endpoint inputs, outputs, status codes, side effects, example requests, and test instructions.
 
+
 **Representative example prompts:**
 
 - “Create a request class for study-group creation. Accept the group name, course, capacity, schedules, study styles, meeting mode, and creator ID. Reject server-controlled fields.”
@@ -1107,6 +1263,25 @@ OpenAI Codex also helped organize the create-group tests into nested suites, add
 - “Document the endpoint’s inputs, outputs, errors, side effects, and example usage in the README.”
 
 **Illustrative token usage:** 100,000-200,000 tokens. 
+
+### Iteration 2 (Hyunwoo Kim)
+
+
+**What Codex helped implement and verify**
+
+- Organized the create-group service and controller tests into JUnit `@Nested` suites. Added a test for group capacity `3`, one above the minimum, and a parameterized test for registered creator IDs `1` and `2`.
+- Added a distinct-API-key assertion to the existing two-student test in `FindJoinIntegrationTest.java`. 
+- Documented 19 unit partitions and 11 API partitions for `POST /api/groups` in the README. 
+- Added the Cloud SQL PostgreSQL connector to `pom.xml` and configured `application.properties` to use Cloud Run’s assigned port. Documented how to call the public API, redeploy the service, and supply the database password through Secret Manager.
+- Wrote and ran `study-mate/scripts/verify-gcp-api.py` against the deployed service. This is a literal translation of our preexisting supabase tests to gcp version
+
+**Representative prompts from this iteration**
+
+- “Implement these tests into nested suites and update the tables accordingly.”
+- “Give me an example of a README structure for public access and redeployment”
+- “CAn you suggest an equivalent test version of this (supabase db) for our new gcp endpoint (including the tests) ?”
+
+**Token usage:** 100,000-200,000 tokens
 
 ### Register Student component (Kevin Chuang)
 
@@ -1125,7 +1300,7 @@ AI-assisted code and tests are marked with inline attribution comments.
 - “Verify boundary values and database persistence.”
 - “Perform static analysis to identify potential correctness issues.”
 
-**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [measured usage report](reports/static-analysis-t4/codex-usage.txt) records the local session totals separately.
+**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [measured usage report](reports/static-analysis-t4/codex-usage.txt) and [final verification checkpoint](reports/static-analysis-t4/final-codex-usage.txt) record the local session totals separately.
 
 ### Study Preference component (Ugorji Benjamin Barrah)
 
@@ -1163,7 +1338,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 
 | Member | Component | Tool                                    | Total tokens |
 |---|---|-----------------------------------------|--|
-| Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (estimate) |
+| Hyunwoo Kang | Find / Join Study Group | Claude Code (Anthropic)                 | ~400,000–600,000 (iteration 1) + ~50,000 (iteration 2) (estimates) |
 | Ziyue Fang | Leave Study Group, iteration 1 fixes, iteration 2 leave tests and CI | Claude Opus 5.5 (Anthropic)             | ~6,000,000 (iteration 1) + ~1,500,000 (iteration 2, estimate) |
 | Hyunwoo Kim | Create Study Group, live and PostgreSQL API tests | OpenAI Codex                            | ~100,000–200,000 (self-reported estimate) |
 | Kevin Chuang | Register Student and T4 audit | OpenAI Codex, ChatGPT | ~1.9M StudyMate + ~800K PrepPal (Codex estimate); ChatGPT unavailable |
@@ -1173,7 +1348,16 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 
 ## 13. Final Verification
 
-See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the latest PostgreSQL-profile run and before/after reports.
+**Iteration 2 (final) project-wide record**, run from `study-mate/` on December 7, 2026 with every component merged. The CI evidence for PR #44 and merged main `382b959cf42c0016fb9390fa27ae0c3609b0180b` have the same `study-mate` tree (`d6c25482a35424430705ecccf6666c33339280c0`):
+
+| Check | Command | Result | Report |
+|---|---|---|---|
+| Style | `./mvnw -B checkstyle:check` | 0 violations | [reports/t4-final/checkstyle-result.xml](reports/t4-final/checkstyle-result.xml) |
+| Static analysis | `./mvnw -B compile pmd:check` | 0 violations | [reports/t4-final/pmd.xml](reports/t4-final/pmd.xml) |
+| Tests and coverage | `./mvnw -B verify` | 541 tests, 0 failures, 0 errors; 96.34% branch coverage | [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) |
+| CI (adds the PostgreSQL Failsafe suite) | GitHub Actions `-Ppostgres-api verify` | Checkstyle 0, PMD 0; 536 Surefire + 56 Failsafe tests, 0 failures; 97.97% branch coverage | [reports/ci/pr44-d0bdd3e/ci-summary.md](reports/ci/pr44-d0bdd3e/ci-summary.md) |
+
+See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the registration-specific PostgreSQL run and before/after reports.
 
 Iteration 1 project-wide record, run from `study-mate/` with every component merged:
 

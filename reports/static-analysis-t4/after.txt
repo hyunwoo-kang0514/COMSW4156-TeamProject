@@ -1,0 +1,70 @@
+StudyMate T4 post-fix static analysis — December 7, 2026 (America/New_York)
+
+Analyzed revision: branch harry/t4-final, based on main 0fddba1 (all iteration 2 PRs
+merged, #33-#42) plus the SA-03 matching guard in this change. Same scope and criteria
+as before.txt: all production Java sources, no execution used for discovery.
+Report files are in after/. Local paths in the XML are normalized to <repo> and ~.
+Run by Claude Code (AI-generated report), reviewed by Hyunwoo Kang.
+
+Tools and configuration (identical to before.txt)
+- PMD 7.17.0, Maven PMD plugin 3.28.0, default Java ruleset.
+  Command: ./mvnw -B compile pmd:check
+  Result: 0 violations (after/pmd-default.xml).
+- Supplemental PMD: Error Prone and Multithreading categories, no filters, run with a
+  temporary copy of the POM (deleted afterwards).
+  Command: ./mvnw -B -f <temporary-pom> compile pmd:pmd
+  Result: 5 reports, the same 5 rule types as before (after/pmd-broader.xml):
+    AvoidDuplicateLiterals (ApiController.createStudyGroup),
+    AvoidLiteralsInIfCondition x3 (MatchingService.getSizeScore, getTimeScore),
+    UseConcurrentHashMap (MatchingService.getScores, a method-local map).
+  These are style advisories and not bugs. The literals are the documented scoring
+  thresholds, and the map is never shared between threads. Left as is.
+- SpotBugs 4.9.8, Maven plugin 4.9.8.1, default detectors, Max effort, Low threshold.
+  Command: ./mvnw -B com.github.spotbugs:spotbugs-maven-plugin:4.9.8.1:spotbugs \
+    -Dspotbugs.effort=Max -Dspotbugs.threshold=Low
+  Result: 22 classes, 0 bugs, 0 analysis errors, 0 missing classes (after/spotbugs.xml).
+- AI-assisted source review: the same criteria as before.txt, re-applied to each
+  finding's code on the analyzed revision (Claude Code, reviewed by Hyunwoo Kang).
+
+Per-finding disposition
+
+SA-01 — Missing join IDs reach repository lookup. FIXED.
+  ApiController.joinStudyGroup now returns 400 when the body, studentId or groupId is
+  missing, before either lookup (commit 326e9c4).
+  Regression tests: J8a-J8c in ApiControllerTest and FindJoinIntegrationTest.
+
+SA-02 — Membership updates can overwrite each other.
+  Join: FIXED. POST /api/join now calls StudyGroupService.joinGroupAtomically, which
+  takes the seat with one conditional UPDATE (StudyGroupRepository.reserveSeat) in a
+  transaction and re-reads the group under that row lock before adding the member
+  (PR #42, commit 6320846). On the old code six concurrent clients racing for one
+  seat got [200, 200, 200, 200, 200, 400]. Now exactly one gets 200.
+  Regression tests: J10, J11 (ConcurrentJoinApiTests, real HTTP and database read-back),
+  JG-2 to JG-4 (StudyGroupServiceTest), J9 (ApiControllerTest).
+  Leave: OPEN (owner Ziyue Fang). StudyGroupService.leaveGroup still saves the group
+  read by the controller before its transaction, so a leave that overlaps a join can
+  write back an older member list. The fix pattern is the same: re-read the group
+  under a row lock inside the leave transaction.
+
+SA-03 — Malformed preference time slots reach matching.
+  Matching: FIXED. MatchingService.getOverlapMinutes skips a slot that is null or has
+  no day, start or end time, so such a stored slot can no longer make GET /api/find
+  fail. Regression test: MO-10 (MatchingServiceTest.incompleteSlotsAreSkipped). The
+  related null-list and empty-list cases are MO-6 and MO-7.
+  Preferences: OPEN (owner Ugorji Benjamin Barrah). PreferenceService still stores
+  slots as sent. Its javadoc documents this as intended ("available time slots are not
+  limited and are stored as sent"). With the matching guard the consequence named in
+  before.txt (a server error from matching) no longer occurs.
+
+SA-04 — Over-capacity groups can still appear in matches. FIXED.
+  MatchingService.isAlreadyFulled uses >= (commit 761b781).
+  Regression tests: MF-1 to MF-4 (below, at, above capacity, and capacity 0).
+
+SA-05 — Group-create text validation does not cover storage limits.
+  OPEN (owner Hyunwoo Kim). StudyGroupService.createStudyGroup still checks only for
+  blank text. Name, course and study styles longer than the 255-character column
+  limit are not rejected with 400 before saving.
+
+Summary: 5 findings. 3 fixed in full (SA-01, SA-04, and SA-03 at the point where it
+caused the failure), 1 fixed for join with leave open (SA-02), and 1 open (SA-05).
+The conventional tools report no bugs on the analyzed revision.

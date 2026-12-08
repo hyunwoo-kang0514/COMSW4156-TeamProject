@@ -1,0 +1,17 @@
+GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
+,com.studymate.dto,JoinGroupRequest,0,3,0,0,0,1,0,1,0,1
+,com.studymate.dto,LeaveGroupRequest,0,3,0,0,0,1,0,1,0,1
+,com.studymate.dto,RegisterStudentRequest,0,3,0,0,0,1,0,1,0,1
+,com.studymate.service,PreferenceService,0,324,0,28,0,65,0,26,0,12
+,com.studymate.service,StudyGroupService,0,476,1,63,0,100,1,45,0,14
+,com.studymate.service,StudyMateApiService,0,11,0,0,0,4,0,2,0,2
+,com.studymate.service,InvalidPreferenceException,0,4,0,0,0,2,0,1,0,1
+,com.studymate.service,StudentService,29,97,6,26,6,23,3,17,0,4
+,com.studymate.service,MatchingService,3,327,2,64,0,74,2,42,0,11
+,com.studymate.controller,ApiController,0,401,0,56,0,97,0,37,0,9
+,com.studymate.domain,Student,0,3,0,0,0,1,0,1,0,1
+,com.studymate.domain,MatchResult,3,0,0,0,1,0,1,0,1,0
+,com.studymate.domain,StudyGroup,0,3,0,0,0,1,0,1,0,1
+,com.studymate.domain,TimeSlot,0,3,0,0,0,1,0,1,0,1
+,com.studymate,StudyMateApplication,5,3,0,0,2,1,1,1,1,1
+,com.studymate.request,CreateStudyGroupRequest,0,9,0,0,0,2,0,2,0,2

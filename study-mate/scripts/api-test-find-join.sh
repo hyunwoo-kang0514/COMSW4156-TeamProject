@@ -70,9 +70,18 @@ status=$(curl -s -o /tmp/join_retry.json -w "%{http_code}" -X POST "$BASE_URL/ap
 check "repeating a join for an existing member is idempotent (returns 200)" 200 "$status"
 
 status=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/api/join" \
-  -H "X-API-KEY: test-key-1" -H "Content-Type: application/json" \
+  -H "X-API-KEY: test-key-2" -H "Content-Type: application/json" \
   -d '{"studentId":2,"groupId":2}')
 check "join on a full group returns 400" 400 "$status"
+
+# Two clients: each key may act only for its own student (added with Claude Code)
+status=$(curl -s -o /dev/null -w "%{http_code}" -X GET "$BASE_URL/api/find?studentId=1" -H "X-API-KEY: test-key-2")
+check "find for another student's id returns 403" 403 "$status"
+
+status=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/api/join" \
+  -H "X-API-KEY: test-key-2" -H "Content-Type: application/json" \
+  -d '{"studentId":1,"groupId":1}')
+check "join for another student's id returns 403" 403 "$status"
 
 status=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/api/join" \
   -H "X-API-KEY: test-key-1" -H "Content-Type: application/json" \
