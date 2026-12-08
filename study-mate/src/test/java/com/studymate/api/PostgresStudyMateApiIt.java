@@ -215,6 +215,150 @@ class PostgresStudyMateApiIt extends LiveStudyMateApiTests {
     }
   }
 
+  // AI-generated (Claude app), reviewed by Ugorji Benjamin Barrah: preference endpoints over
+  // HTTP against PostgreSQL. Partitions: PA2, PA7, PA11, PS2 (create, replace, update, read).
+  @Test
+  void preferenceCreateReplaceUpdateAndReadCommitToPostgres() throws Exception {
+    JsonNode alice = registerStudent("pg-pref-alice");
+    long aliceId = alice.get("id").asLong();
+    String aliceKey = alice.get("apiKey").asString();
+
+    HttpResponse<String> created =
+        send("POST", "/api/", preferenceBody(aliceId).toString(), aliceKey, "application/json");
+    assertEquals(201, created.statusCode(), created.body());
+    ObjectNode replacement = preferenceBody(aliceId).put("course", "PG-MATH");
+    HttpResponse<String> replaced =
+        send("POST", "/api/", replacement.toString(), aliceKey, "application/json");
+    assertEquals(201, replaced.statusCode(), replaced.body());
+    assertEquals(1, countPreferences(aliceId));
+    assertEquals("PG-MATH", storedPreferenceColumn(aliceId, "course"));
+
+    ObjectNode update = preferenceBody(aliceId).put("meetingMode", "HYBRID");
+    update.put("preferredGroupSize", 5);
+    HttpResponse<String> updated =
+        send("PUT", "/api/" + aliceId, update.toString(), aliceKey, "application/json");
+    assertEquals(200, updated.statusCode(), updated.body());
+
+    HttpResponse<String> reread = send("GET", "/api/" + aliceId, null, aliceKey, null);
+    assertEquals(200, reread.statusCode(), reread.body());
+    JsonNode body = JSON.readTree(reread.body());
+    assertEquals("HYBRID", body.get("meetingMode").asString());
+    assertEquals(5, body.get("preferredGroupSize").asInt());
+    assertEquals("Collaborative", body.get("studyStyles").get(0).asString());
+    assertEquals("HYBRID", storedPreferenceColumn(aliceId, "meeting_mode"));
+    assertEquals("5", storedPreferenceColumn(aliceId, "preferred_group_size"));
+  }
+
+  // AI-generated (Claude app), reviewed by Ugorji Benjamin Barrah: group-size boundaries.
+  // Partitions: PS7a, PS7b (2 and 5 accepted; 1 and 6, the maximum group size, rejected).
+  @ParameterizedTest
+  @CsvSource({"1,400", "2,201", "5,201", "6,400"})
+  void preferenceGroupSizeBoundaries(int size, int expectedStatus) throws Exception {
+    JsonNode student = registerStudent("pg-pref-size-" + size);
+    long studentId = student.get("id").asLong();
+    ObjectNode body = preferenceBody(studentId).put("preferredGroupSize", size);
+
+    HttpResponse<String> response =
+        send(
+            "POST",
+            "/api/",
+            body.toString(),
+            student.get("apiKey").asString(),
+            "application/json");
+
+    assertEquals(expectedStatus, response.statusCode(), response.body());
+    assertEquals(expectedStatus == 201 ? 1 : 0, countPreferences(studentId));
+  }
+
+  // AI-generated (Claude app), reviewed by Ugorji Benjamin Barrah: the course column limit is
+  // checked by the service, so a value one character too long is a 400, not a database error.
+  // Partitions: PS5b, PS5c.
+  @Test
+  void preferenceCourseAtPostgresColumnBoundary() throws Exception {
+    int limit;
+    try (Connection connection = dataSource.getConnection();
+        ResultSet columns =
+            connection.getMetaData().getColumns(null, SCHEMA, "preference", "course")) {
+      assertTrue(columns.next());
+      limit = columns.getInt("COLUMN_SIZE");
+    }
+    JsonNode student = registerStudent("pg-pref-course");
+    long studentId = student.get("id").asLong();
+    String key = student.get("apiKey").asString();
+    for (int offset : List.of(-1, 0, 1)) {
+      String course = "c".repeat(limit + offset);
+      ObjectNode body = preferenceBody(studentId).put("course", course);
+
+      HttpResponse<String> response =
+          send("POST", "/api/", body.toString(), key, "application/json");
+
+      if (offset <= 0) {
+        assertEquals(201, response.statusCode(), response.body());
+        assertEquals(course, storedPreferenceColumn(studentId, "course"));
+      } else {
+        assertEquals(400, response.statusCode(), response.body());
+        assertEquals("c".repeat(limit), storedPreferenceColumn(studentId, "course"));
+      }
+    }
+  }
+
+  // AI-generated (Claude app), reviewed by Ugorji Benjamin Barrah: unknown student and invalid
+  // values store nothing. Partitions: PA4, PA5, PA9, PA12.
+  @Test
+  void preferenceForUnknownStudentOrWithInvalidValuesStoresNothing() throws Exception {
+    JsonNode student = registerStudent("pg-pref-invalid");
+    long studentId = student.get("id").asLong();
+    String key = student.get("apiKey").asString();
+    long missingId = studentId + 1000;
+
+    String missing = preferenceBody(missingId).toString();
+    assertEquals(404, send("POST", "/api/", missing, key, "application/json").statusCode());
+    assertEquals(
+        404, send("PUT", "/api/" + missingId, missing, key, "application/json").statusCode());
+    assertEquals(404, send("GET", "/api/" + studentId, null, key, null).statusCode());
+    String invalid = preferenceBody(studentId).put("meetingMode", "online").toString();
+    assertEquals(400, send("POST", "/api/", invalid, key, "application/json").statusCode());
+    assertEquals(0, countPreferences(studentId));
+    assertEquals(0, countPreferences(missingId));
+  }
+
+  /** A valid preference body: PG-COURSE, ONLINE, size 3, Collaborative, Monday 14:00-16:00. */
+  private static ObjectNode preferenceBody(long studentId) {
+    return (ObjectNode)
+        JSON.readTree(
+            """
+            {"id":%d,"course":"PG-COURSE","meetingMode":"ONLINE","preferredGroupSize":3,
+             "studyStyles":["Collaborative"],
+             "availableTimes":[{"day":"MONDAY","startTime":"14:00","endTime":"16:00"}]}
+            """
+                .formatted(studentId));
+  }
+
+  private int countPreferences(long studentId) throws SQLException {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement count =
+            connection.prepareStatement("SELECT count(*) FROM preference WHERE student_id = ?")) {
+      count.setLong(1, studentId);
+      try (ResultSet result = count.executeQuery()) {
+        result.next();
+        return result.getInt(1);
+      }
+    }
+  }
+
+  /** Reads one column of the stored preference row as text, straight from PostgreSQL. */
+  private String storedPreferenceColumn(long studentId, String column) throws SQLException {
+    String sql = "SELECT " + column + "::text FROM preference WHERE student_id = ?";
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement query = connection.prepareStatement(sql)) {
+      query.setLong(1, studentId);
+      try (ResultSet result = query.executeQuery()) {
+        assertTrue(result.next());
+        return result.getString(1);
+      }
+    }
+  }
+
   private int countStudents(String studentId) throws SQLException {
     try (Connection connection = dataSource.getConnection();
         PreparedStatement count =
