@@ -141,8 +141,10 @@ public class MatchingService {
    * Computes the total weekly minutes in which two sets of time slots overlap.
    *
    * <p>Slots on different days never overlap, and slots that only touch (one ends when the other
-   * starts) count as zero minutes. A null list is treated as having no slots. Null guard
-   * AI-generated (Claude Code), reviewed by Hyunwoo Kang. See README "AI Documentation".
+   * starts) count as zero minutes. A null list is treated as having no slots, and a slot with a
+   * missing day, start or end time is skipped (static analysis finding SA-03: preferences store
+   * slots as sent, so such a slot used to make matching throw). Null guards AI-generated (Claude
+   * Code), reviewed by Hyunwoo Kang. See README "AI Documentation".
    *
    * @param studentPreferredStudyTimes the student's available time slots
    * @param groupStudyTimes the group's scheduled time slots
@@ -155,8 +157,11 @@ public class MatchingService {
     }
     long total = 0;
     for (TimeSlot p : studentPreferredStudyTimes) {
+      if (!isComplete(p)) {
+        continue;
+      }
       for (TimeSlot g : groupStudyTimes) {
-        if (p.getDay() != g.getDay()) {
+        if (!isComplete(g) || p.getDay() != g.getDay()) {
           continue;
         }
         // Later start time and earlier end time
@@ -170,6 +175,19 @@ public class MatchingService {
       }
     }
     return total;
+  }
+
+  /**
+   * Checks that a time slot has a day, a start time and an end time.
+   *
+   * @param slot the slot to check
+   * @return true if the slot and all three fields are present
+   */
+  private boolean isComplete(TimeSlot slot) {
+    return slot != null
+        && slot.getDay() != null
+        && slot.getStartTime() != null
+        && slot.getEndTime() != null;
   }
 
   /**
