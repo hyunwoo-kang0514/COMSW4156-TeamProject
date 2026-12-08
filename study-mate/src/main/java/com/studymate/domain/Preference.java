@@ -41,10 +41,16 @@ public class Preference {
   @Column(name = "course")
   String course;
 
+  /**
+   * One or more of "Online", "In person", "Alone", "With music", "Collaborative", "Practice tests",
+   * "Flashcards", "Discussion", "Practice", "Focused" and "Independent", in any letter case,
+   * stored as sent.
+   */
   @ElementCollection
   @Column(name = "study_styles")
   private List<String> studyStyles = new ArrayList<String>();
 
+  /** Preferred number of people, 2 to 5 (less than the maximum group size of 6). */
   @Column(name = "preferred_group_size")
   int preferredGroupSize;
 

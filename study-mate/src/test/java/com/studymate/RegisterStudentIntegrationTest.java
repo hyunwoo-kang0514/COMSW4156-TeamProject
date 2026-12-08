@@ -42,9 +42,10 @@ public class RegisterStudentIntegrationTest {
 
   @Autowired private StudentRepository studentRepository;
 
+  // AI-modified (Claude app), reviewed by Ugorji Benjamin Barrah: year of study is 1 to 5.
   // Partitions: RS-01, RS-08, RS-12.
   @ParameterizedTest
-  @ValueSource(ints = {1, 2, Integer.MAX_VALUE})
+  @ValueSource(ints = {1, 2, 5})
   void registerStudentSuccess(int year) throws Exception {
     ObjectNode request = validRequest().put("year", year);
     long before = studentRepository.count();
@@ -102,9 +103,10 @@ public class RegisterStudentIntegrationTest {
                     .map(partition -> Arguments.of(field, partition)));
   }
 
+  // AI-modified (Claude app), reviewed by Ugorji Benjamin Barrah: 6 is now invalid.
   // Partitions: RS-09.
   @ParameterizedTest
-  @ValueSource(ints = {-1, 0})
+  @ValueSource(ints = {-1, 0, 6})
   void registerStudentWithNonPositiveYear(int year) throws Exception {
     assertValidationFailure(validRequest().put("year", year));
   }
