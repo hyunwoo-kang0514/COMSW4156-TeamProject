@@ -16,6 +16,13 @@ public class StudentService {
   private static final int MAX_TEXT_LENGTH = 255;
   private static final String DUPLICATE_STUDENT_ID = "Student ID already registered";
 
+  // AI-generated (Claude app), reviewed by Ugorji Benjamin Barrah: year of study, 1 to 5.
+  /** Lowest accepted year of study. */
+  static final int MIN_YEAR = 1;
+
+  /** Highest accepted year of study. */
+  static final int MAX_YEAR = 5;
+
   private final StudentRepository studentRepository;
 
   @Autowired
@@ -49,7 +56,8 @@ public class StudentService {
         || invalidText(student.getEmail())
         || invalidText(student.getSchool())
         || invalidText(student.getMajor())
-        || student.getYear() <= 0) {
+        || student.getYear() < MIN_YEAR
+        || student.getYear() > MAX_YEAR) {
       throw new IllegalArgumentException("Invalid student information");
     }
 

@@ -52,9 +52,10 @@ public class StudentServiceTest {
 
   // AI-assisted (OpenAI Codex), reviewed by Kevin Chuang: original registration tests.
   // AI-modified (OpenAI Codex), reviewed by Kevin Chuang: expanded partitions and interactions.
+  // AI-modified (Claude app), reviewed by Ugorji Benjamin Barrah: year of study is 1 to 5.
   // Partitions: RS-06, RS-08, RS-13.
   @ParameterizedTest
-  @ValueSource(ints = {1, 2, Integer.MAX_VALUE})
+  @ValueSource(ints = {1, 2, 5})
   void registerStudentSuccess(int year) {
     student.setYear(year);
     when(studentRepository.existsByStudentId("hc3689")).thenReturn(false);
@@ -99,9 +100,10 @@ public class StudentServiceTest {
     }
   }
 
+  // AI-modified (Claude app), reviewed by Ugorji Benjamin Barrah: 6 and MAX_VALUE now invalid.
   // Partitions: RS-09.
   @ParameterizedTest
-  @ValueSource(ints = {Integer.MIN_VALUE, -1, 0})
+  @ValueSource(ints = {Integer.MIN_VALUE, -1, 0, 6, Integer.MAX_VALUE})
   void registerStudentWithNonPositiveYear(int year) {
     student.setYear(year);
 
