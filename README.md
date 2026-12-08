@@ -151,11 +151,11 @@ All endpoints are under `/api` and return JSON unless noted. Every endpoint exce
 | 1 | `POST /api/students` | nothing | `id` (student database id) and `apiKey` |
 | 2 | `POST /api/` (then `PUT /api/{id}`, `GET /api/{id}`) | step 1; body `id` = the student's `id` | the stored preference |
 | 3 | `POST /api/groups` | step 1 (creator) | `groupId`; the creator is the first member |
-| 4 | `GET /api/find?studentId={id}` | steps 1 and 2 for that student (otherwise `404` / `400`); groups from step 3 for a non-empty list | up to 3 recommended groups |
-| 5 | `POST /api/join` | steps 1 and 3; `find` is optional (a recommendation, not a requirement) | the updated group |
+| 4 | `GET /api/find?studentId={id}` | steps 1 and 2 for that student (otherwise `404` / `400`); the key must belong to that student; groups from step 3 for a non-empty list | up to 3 recommended groups |
+| 5 | `POST /api/join` | steps 1 and 3; the key must belong to the student joining; `find` is optional (a recommendation, not a requirement) | the updated group |
 | 6 | `POST /api/leave` | steps 1 and 3; the key must belong to the student leaving; changes something only after a join | the updated group |
 
-`GET /api/health` needs nothing. `join` and `leave` are both safe to retry. Clients are told apart by their `X-API-KEY`: each client instance registers its own student and sends that key, so two clients acting on the same group see each other's changes but cannot leave on each other's behalf (`403`).
+`GET /api/health` needs nothing. `join` and `leave` are both safe to retry. Clients are told apart by their `X-API-KEY`: each client instance registers its own student and sends that key, so two clients acting on the same group see each other's changes but cannot find, join, or leave on each other's behalf (`403`).
 
 **Errors common to every authenticated endpoint:**
 
@@ -253,12 +253,13 @@ Returns up to three compatible groups, best match first.
 | **Headers** | `X-API-KEY` |
 | **Query** | `studentId` — the student's database `id` (required) |
 | **Success** | `200 OK` — JSON array of up to 3 groups, or `[]` if nothing matches. |
-| **Errors** | `404` — no student with that id.<br>`400` — the student has no preference, or `studentId` is missing; plus the common errors. |
+| **Errors** | `404` — no student with that id.<br>`403 Forbidden` — the key is valid but belongs to a different student; a client can only request its own matches.<br>`400` — the student has no preference, or `studentId` is missing or not a number; plus the common errors. |
+| **Check order** | `401` (key) → `404` (lookup) → `403` (key owner) → `400` (no preference) → matching. |
 | **Side effects** | None — read-only. |
 | **Call order** | The student needs a preference (`POST /api/`). Groups must exist (`POST /api/groups`) for a non-empty result. |
 | **Idempotent?** | Yes — recomputed from current data on every call. |
 
-**How matching works** (`MatchingService`): candidates are recruiting groups with the same school as the student and the same `course` and `meetingMode` as the preference; full groups are skipped. Each candidate is scored out of 80: group size (25 if `maxMembers` equals the preferred size, 20 if within ±1), study styles (25 if every preferred style is shared, 20 if at least one is), and weekly time overlap (30 for ≥ 120 min, 25 for ≥ 60 min, 15 for any overlap). The top three by score are returned.
+**How matching works** (`MatchingService`): candidates are recruiting groups with the same school as the student and the same `course` and `meetingMode` as the preference; full groups are skipped. Each candidate is scored out of 80: group size (25 if `maxMembers` equals the preferred size, 20 if within ±1, 0 if either is not positive), study styles (25 if every preferred style is shared, 20 if at least one is, 0 if the student or group lists none), and weekly time overlap (30 for ≥ 120 min, 25 for ≥ 60 min, 15 for any overlap). The top three by score are returned.
 
 ### `POST /api/join` — Join Study Group
 
@@ -267,8 +268,9 @@ Returns up to three compatible groups, best match first.
 | **Headers** | `X-API-KEY`, `Content-Type: application/json` |
 | **Body** | `{"studentId": 1, "groupId": 3}` — `studentId` is the database `id` |
 | **Success** | `200 OK` — the group with the student added (or unchanged if they were already a member). |
-| **Errors** | `400` — the student or group does not exist, or the group is full (`numMembers >= maxMembers`) or not recruiting; plus the common errors. |
-| **Side effects** | Appends the student's `studentId` to `memberIds`, increments `numMembers`, and saves the group. |
+| **Errors** | `400` — body missing, `studentId`/`groupId` missing, the student or group does not exist, or the group is full (`numMembers >= maxMembers`) or not recruiting; plus the common errors.<br>`403 Forbidden` — the key is valid but belongs to a different student; a client can only add its own student. |
+| **Check order** | `401` (key) → `400` (body) → `400` (lookup) → `403` (key owner) → already a member (`200`) → capacity (`400`). Nothing changes unless every check passes. |
+| **Side effects** | Takes a seat with one atomic `UPDATE` (only while `numMembers < maxMembers` and the group is recruiting), then appends the student's `studentId` to `memberIds` and saves, in one transaction. Concurrent joins from different clients therefore cannot overfill a group: when several clients race for the last seat, one gets `200` and the rest get `400`. |
 | **Call order** | Student and group must exist. `GET /api/find` does **not** need to be called first — its result is only a recommendation. |
 | **Idempotent?** | Yes — joining again returns `200` with the unchanged group and never adds the member twice. |
 
@@ -356,6 +358,8 @@ curl http://localhost:8081/api/3 -H "X-API-KEY: $KEY"
 | `POST /api/groups` with `"creatorStudentId": 999` | `404` `{"error":"Student not found for ID 999"}` | The creator must be registered. |
 | `POST /api/join` into group `2` (2/2 members) | `400` | No capacity left. |
 | `POST /api/join` with a `groupId` that does not exist | `400` | Lookup fails before any change. |
+| `GET /api/find?studentId=1` with student 2's key (`test-key-2`) | `403` | A client can only read its own matches. |
+| `POST /api/join` with `{"studentId":1,"groupId":1}` and student 2's key | `403` | A client can only add its own student to a group. |
 | `POST /api/leave` for student 1 using student 3's key | `403` | A student can only remove themselves. |
 | `POST /api/leave` with `{"studentId":1}` (no `groupId`) | `400` | Both ids are required; rejected before any lookup. |
 | `POST /api/leave` twice in a row | Both `200`; `numMembers` drops once | The second call sees the student is not a member and changes nothing. |
@@ -679,6 +683,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `FindJoinIntegrationTest` | MockMvc internal integration tests with the real controller, services, JPA repositories, and H2. Students, preferences, and groups are created through the real HTTP endpoints. |
 | `LiveStudyMateApiTests` | Real HTTP to a random-port server with H2. Covers `GET /api/find` with real classes. |
 | `PostgresStudyMateApiIt` | Inherits `LiveStudyMateApiTests`, so the find scenarios also run against PostgreSQL. `registrationJoinAndLeaveCommitOverHttp` joins over HTTP and checks the committed membership with SQL. |
+| `ConcurrentJoinApiTests` | Multiple clients and persistence. Real HTTP to a random-port server with its own H2 database. Each client registers its own student and key, the join requests are released together from separate threads, and the committed group row is read back from the database afterwards. |
 
 #### Unit test partitions
 
@@ -691,6 +696,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MF-1` | Members below max (0 of 1) | `false`; group can be recommended | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`0, 1`) |
 | `MF-2` | Members at max (1 of 1) | `true`; group excluded | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`1, 1`) |
 | `MF-3` | Members above max (2 of 1) | `true`; group excluded | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`2, 1`) |
+| `MF-4` | Invalid capacity (0 of 0) | `true`; never offered | `MatchingServiceTest.GetScoresEquivalentPartition.IsAlreadyFulled.boundaries` (`0, 0`) |
 
 **`MatchingService.getSizeScore(preferredSize, groupMaxMembers)`** (preferred size 4)
 
@@ -701,6 +707,8 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MS-3` | Max equal to preferred (4) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 4`) |
 | `MS-4` | Max 1 above preferred (5) | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 5`) |
 | `MS-5` | Max at least 2 above preferred (6) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`4, 6`) |
+| `MS-6` | Smallest valid size on both sides (1, 1) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`1, 1`) |
+| `MS-7` | Invalid: preferred size or group max not positive (0, −1) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetSizeScore.boundaries` (`0, 1`), (`-1, 0`), (`1, 0`), (`4, -1`) |
 
 **`MatchingService.getStyleScore(preferredStyles, groupStyles)`** (preferred `[collaborative, focused]`)
 
@@ -709,6 +717,9 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MY-1` | Group shares all preferred styles | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.allShared` |
 | `MY-2` | Group shares some preferred styles | `20` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.someShared` |
 | `MY-3` | Group shares no preferred style | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.noneShared` |
+| `MY-4` | Invalid: student lists no style (`[]`) | `0` (was `25` — bug, see below) | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.emptyStudentStylesScoreZero` |
+| `MY-5` | Invalid: either list is `null` | `0`, no exception | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.nullStylesScoreZero` |
+| `MY-6` | Group lists no style (`[]`) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetStyleScore.emptyGroupStylesScoreZero` |
 
 **`MatchingService.getOverlapMinutes(preferredSlots, groupSlots)`** (student slot Monday 14:00–16:00)
 
@@ -719,6 +730,10 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MO-3` | Partial overlap (Monday 15:00–17:00) | `60` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.partialOverlap` |
 | `MO-4` | Group slot inside student slot (Monday 14:30–15:30) | `60` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.containedOverlap` |
 | `MO-5` | Several overlapping slots (Monday and Thursday, 60 minutes each) | `120`; overlaps are summed | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.severalSlotsSummed` |
+| `MO-6` | Either side has no slots (`[]`) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.emptySlotListsOverlapZero` |
+| `MO-7` | Invalid: either list is `null` | `0`, no exception | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.nullSlotListsOverlapZero` |
+| `MO-8` | Invalid: group slot ends before it starts (16:00–14:00) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.invertedSlotOverlapsZero` |
+| `MO-9` | Boundary: overlap of exactly 1 minute (15:59–17:00) | `1` | `MatchingServiceTest.GetScoresEquivalentPartition.GetOverlapMinutes.oneMinuteOverlap` |
 
 **`MatchingService.getTimeScore(overlapMinutes)`**
 
@@ -728,6 +743,7 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 | `MT-2` | 0 < minutes < 60 (1, 59) | `15` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`1`, `59`) |
 | `MT-3` | 60 ≤ minutes < 120 (60, 61, 119) | `25` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`60`, `61`, `119`) |
 | `MT-4` | minutes ≥ 120 (120, 121) | `30` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`120`, `121`) |
+| `MT-5` | Invalid: negative minutes (−1) | `0` | `MatchingServiceTest.GetScoresEquivalentPartition.GetTimeScore.boundaries` (`-1`) |
 
 **`MatchingService.getScores(student, candidates)`**
 
@@ -735,6 +751,8 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 |---|---|---|---|
 | `MG-1` | Full group (2 of 2) | Not in the score map | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.fullGroupExcludedAndOpenGroupScored` |
 | `MG-2` | Open group (1 of 4) with matching size, styles, and a 2-hour slot | Scored `25 + 25 + 30 = 80` | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.fullGroupExcludedAndOpenGroupScored` |
+| `MG-3` | No candidates | Empty map | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.noCandidatesGivesEmptyMap` |
+| `MG-4` | Invalid: preference with no styles and no times | Scored on size only (`25`) | `MatchingServiceTest.GetScoresEquivalentPartition.GetScores.emptyPreferenceIsScoredOnSizeOnly` |
 
 **`MatchingService.findCompatibleStudyGroups(student)`**
 
@@ -760,6 +778,14 @@ The `RS-01`–`RS-05` text-field rows apply independently to `studentId`, `name`
 |---|---|---|---|
 | `JG-1` | New student joins a group | Student ID added to `memberIds`, `numMembers` + 1, group saved once | `StudyGroupServiceTest.joinGroup` |
 
+**`StudyGroupService.joinGroupAtomically(student, groupId)`** (used by `POST /api/join`)
+
+| ID | Input / partition | Expected result | Test class and method |
+|---|---|---|---|
+| `JG-2` | Seat reserved, new student | Student ID added to `memberIds`; `numMembers` + 1 comes from the atomic `UPDATE`; group saved once | `StudyGroupServiceTest.JoinGroupAtomic.seatReservedAddsMemberAndSaves` |
+| `JG-3` | No seat left when the `UPDATE` runs (full, not recruiting, or missing) | `null`; nothing read or saved | `StudyGroupServiceTest.JoinGroupAtomic.noSeatLeftReturnsNullAndSavesNothing` |
+| `JG-4` | Seat reserved, but the same student got in first through a concurrent request | Seat given back; no duplicate ID | `StudyGroupServiceTest.JoinGroupAtomic.concurrentDuplicateJoinGivesSeatBack` |
+
 #### API partitions
 
 Each row lists the `ApiControllerTest` method (mocked services) and, where one exists, the test that runs the same case with real classes.
@@ -769,12 +795,13 @@ Each row lists the `ApiControllerTest` method (mocked services) and, where one e
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
 | `F1` | Invalid API key | `401` | `ApiControllerTest.findCompatibleStudyGroupsWithInvalidApiKeyReturnsUnauthorized`; `FindJoinIntegrationTest.Find.findReturnUnauthorized` |
-| `F2` | Unknown student | `404` | `ApiControllerTest.findCompatibleStudyGroupsWithNonExistentStudentReturnsNotFound`; `FindJoinIntegrationTest.Find.findReturnNotFound`; `LiveStudyMateApiTests.matchingRejectsUnknownStudentsAndStudentsWithoutPreferences` |
+| `F2` | Unknown student, including boundaries `0` and `-1` (below the smallest id, 1) and `Long.MAX_VALUE` | `404` | `ApiControllerTest.findCompatibleStudyGroupsWithNonExistentStudentReturnsNotFound`; `FindJoinIntegrationTest.Find.findReturnNotFound`, `findWithNonPositiveStudentIdReturnsNotFound`; `LiveStudyMateApiTests.matchingRejectsUnknownStudentsAndStudentsWithoutPreferences` |
 | `F3` | Student without a preference | `400` | `ApiControllerTest.findCompatibleStudyGroupsWithoutPreferenceReturnsBadRequest`; `FindJoinIntegrationTest.Find.findReturnBadRequest`; `LiveStudyMateApiTests.matchingRejectsUnknownStudentsAndStudentsWithoutPreferences` |
 | `F4` | No compatible group | `200` with `[]` | `ApiControllerTest.findCompatibleStudyGroupsWithNoCompatibleGroupsReturnsEmptyList`; `LiveStudyMateApiTests.matchingReturnsEmptyListWhenNoGroupsExist`, `matchingExcludesDifferentCoursesModesSchoolsClosedAndFullGroups` |
 | `F5` | At least one compatible group | `200` with the ranked list | `ApiControllerTest.findCompatibleStudyGroupsSuccessReturnsRankedMatches`; `FindJoinIntegrationTest.Find.findReturnsGroupCreatedThroughApi`; `LiveStudyMateApiTests.createdGroupIsReturnedByMatchingEndpoint`, `matchingReturnsOnlyTopThreeGroupsInScoreOrder` |
 | `F6` | Missing `X-API-KEY` header | `400` from Spring before the handler | `FindJoinIntegrationTest.Find.findWithoutApiKeyHeaderReturnsBadRequest` |
 | `F7` | Non-numeric `studentId` | `400` from Spring before the handler | `FindJoinIntegrationTest.Find.findWithNonNumericStudentIdReturnsBadRequest` |
+| `F8` | Valid key of a different student (two clients) | `403`; matching never runs; the owner's own key still gets `200` | `ApiControllerTest.findCompatibleStudyGroupsWithAnotherStudentsKeyReturnsForbidden`; `FindJoinIntegrationTest.Find.findForAnotherStudentReturnsForbidden` |
 
 `LiveStudyMateApiTests` already covers `F2`–`F5` with real classes, and `PostgresStudyMateApiIt` reruns those tests against PostgreSQL.
 
@@ -783,23 +810,30 @@ Each row lists the `ApiControllerTest` method (mocked services) and, where one e
 | ID | Input / partition | Expected result | Test class and method |
 |---|---|---|---|
 | `J1` | Invalid API key | `401` | `ApiControllerTest.joinStudyGroupWithInvalidApiKeyReturnsUnauthorized`; `FindJoinIntegrationTest.Join.joinWithoutValidApiKey` |
-| `J2` | Unknown student | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentStudentReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistStudentId` |
-| `J3` | Unknown group | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentGroupReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistGroupId` |
+| `J2` | Unknown student, including boundaries `0` and `-1` | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentStudentReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistStudentId`, `joinWithNonPositiveIdsReturnsBadRequest` |
+| `J3` | Unknown group, including boundaries `0` and `-1` | `400` | `ApiControllerTest.joinStudyGroupWithNonExistentGroupReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithNonExistGroupId`, `joinWithNonPositiveIdsReturnsBadRequest` |
 | `J4` | Student already a member | `200`; idempotent, no duplicate member | `ApiControllerTest.joinStudyGroupWhenAlreadyMemberIsIdempotentAndReturnsOk`; `FindJoinIntegrationTest.Join.joinGroupAndIsAlreadyMember` |
-| `J5` | Group cannot be joined (full or not recruiting) | `400` | `ApiControllerTest.joinStudyGroupWhenGroupFullReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinGroupNotAvailableGroupSize` (full). The not-recruiting case is covered by `CJ-4`. |
+| `J5` | Group cannot be joined (full or not recruiting). Boundary: max 3 with 2 members accepts one more (at max, `200`), then rejects the next (above max, `400`) | `400` | `ApiControllerTest.joinStudyGroupWhenGroupFullReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinGroupNotAvailableGroupSize` (full), `joinFillsLastSeatThenRejects` (below/at/above max). The not-recruiting case is covered by `CJ-4` and `JG-3`. |
 | `J6` | Valid join | `200`; member added and saved | `ApiControllerTest.joinStudyGroupSuccessAddsMemberAndReturnsOk`; `FindJoinIntegrationTest.Join.joinGroupAndIsAlreadyMember` and `joinGroupNotAvailableGroupSize` (first join); `PostgresStudyMateApiIt.registrationJoinAndLeaveCommitOverHttp` |
+| `J7` | Valid key of a different student (two clients) | `403`; group unchanged; the owner's own key still gets `200` | `ApiControllerTest.joinStudyGroupWithAnotherStudentsKeyReturnsForbidden`; `FindJoinIntegrationTest.Join.joinWithAnotherStudentsKeyReturnsForbidden` |
 | `J8a` | Missing request body | `400` | `ApiControllerTest.joinStudyGroupWithMissingBodyReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithoutRequest` |
 | `J8b` | Missing `studentId` | `400` before any database lookup | `ApiControllerTest.joinStudyGroupWithMissingStudentIdReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithoutStudentId` |
 | `J8c` | Missing `groupId` | `400` before any database lookup | `ApiControllerTest.joinStudyGroupWithMissingGroupIdReturnsBadRequest`; `FindJoinIntegrationTest.Join.joinWithoutGroupId` |
+| `J9` | Seat was free at the check but taken by another client before the update | `400` | `ApiControllerTest.joinStudyGroupWhenLastSeatTakenConcurrentlyReturnsBadRequest` |
+| `J10` | Six clients, each with its own key, race for the last seat of a group (max 2) | Exactly one `200`, five `400`; the committed row has 2 members | `ConcurrentJoinApiTests.manyClientsRaceForLastSeatAndOnlyOneWins` |
+| `J11` | One client sends the same join four times at once | All `200`; the student is stored once and `numMembers` rises by 1 | `ConcurrentJoinApiTests.sameClientJoiningConcurrentlyIsStoredOnce` |
 
 #### Internal integration tests
 
-`FindJoinIntegrationTest` runs `ApiController`, the services (`StudentService`, `PreferenceService`, `StudyGroupService`, `MatchingService`, `StudyMateApiService`), the JPA repositories, and H2 together with no mocks. It reuses the `ApiControllerTest` scenarios (`F1`–`F7`, `J1`–`J8c`) with the mocks replaced by real classes, and creates every student, preference, and group through the real endpoints. Find is also covered against real PostgreSQL through `PostgresStudyMateApiIt`, which inherits the `LiveStudyMateApiTests` find scenarios.
+`FindJoinIntegrationTest` runs `ApiController`, the services (`StudentService`, `PreferenceService`, `StudyGroupService`, `MatchingService`, `StudyMateApiService`), the JPA repositories, and H2 together with no mocks. It reuses the `ApiControllerTest` scenarios (`F1`–`F8`, `J1`–`J8c`) with the mocks replaced by real classes, and creates every student, preference, and group through the real endpoints. `ConcurrentJoinApiTests` adds `J10`–`J11` over real HTTP and integrates the atomic seat `UPDATE` in `StudyGroupRepository` with the database's row locking. Find is also covered against real PostgreSQL through `PostgresStudyMateApiIt`, which inherits the `LiveStudyMateApiTests` find scenarios.
 
 #### Find/join defects and verification
 
 - **Over-capacity groups recommended.** `isAlreadyFulled` compared `currMembers == maxMembers`, so a group with more members than its maximum was not treated as full and was still recommended. The boundary case for members above max (`MF-3`) found it. The method now uses `>=`.
 - **Missing join ids returned `500`.** `POST /api/join` with a missing `studentId` or `groupId` passed `null` to `findById` and returned `500`. The controller now returns `400` before any database lookup, and a missing body is also `400` (`@RequestBody(required = false)`). Found by `J8a`–`J8c`.
+- **Concurrent joins overfilled a group.** `joinGroup` read the group, checked capacity, and saved it, with nothing stopping two requests from passing the check together. Against the old code, `J10` showed five of six clients getting `200` for a group with one open seat. The endpoint now calls `StudyGroupService.joinGroupAtomically`, which takes the seat with a single conditional `UPDATE` (`StudyGroupRepository.reserveSeat`) inside a transaction, so only one client wins. `J11` checks that the same student racing itself is still stored once.
+- **Any valid key could act for any student.** `GET /api/find` and `POST /api/join` only checked that the key existed, so one client could read another student's matches or add another student to a group. Both now return `403` unless the key belongs to the student in the request, like `POST /api/leave`. Found by `F8` and `J7`.
+- **Students with no study style scored full style points.** `getStyleScore` returned `25` when the student listed no style, because `0` shared equals `0` preferred, so an empty preference outranked real matches. A null list threw an exception (a `500` from `/api/find`). Both now score `0`. Found by `MY-4`, `MY-5`, and `MG-4`.
 
 ## 7. Manual End-to-End Verification (against real Postgres/Supabase)
 
@@ -950,6 +984,16 @@ Every component was developed on its own branch and merged into `main` through a
 **Claude attribution:** AI-authored or AI-debugged portions described in this Claude section are marked inline with a comment (e.g., `// AI-generated (Claude Code)` / `// AI-fixed (Claude Code)`) at the top of each affected file or at the specific changed lines, including test code (`ApiControllerTest.java`, the updated `joinGroup` test in `StudyGroupServiceTest.java`), so changes are traceable even after manual review/edits.
 
 **Estimated token usage (this component, this session):** ~400,000–600,000 tokens (combined input + output, including tool/command output consumed as context). This is a rough self-reported estimate based on session length and complexity, not an exact billing figure — for the precise number, pull actual usage from the Claude Code session cost report (`/cost`) or the Anthropic Console usage dashboard tied to the account used.
+
+**Iteration 2 (Claude Code, Claude Opus 5.5, CLI, Hyunwoo Kang's account).** Code written without AI is not marked: `MatchingService` and `MatchingServiceTest` were written by Hyunwoo Kang, and so were the iteration 2 partition tests in `MatchingServiceTest`, `StudyGroupServiceTest` (`CanJoin`) and most of `FindJoinIntegrationTest` (its AI-generated helpers are marked). Claude Code was used for the following, each marked inline with `AI-generated (Claude Code)` or `AI-fixed (Claude Code)` and reviewed by Hyunwoo Kang:
+- Reviewed the find/join component against the T4 rubric, then found and fixed three defects listed under [Find/join defects and verification](#findjoin-defects-and-verification): concurrent joins overfilling a group (`StudyGroupRepository.reserveSeat`, `StudyGroupService.joinGroupAtomically`), missing key-ownership checks on find and join (`ApiController`), and the empty-style score (`MatchingService.getStyleScore`, plus input guards in `getSizeScore` and `getOverlapMinutes`).
+- Added the invalid and boundary partitions `MF-4`, `MS-6`–`MS-7`, `MY-4`–`MY-6`, `MO-6`–`MO-9`, `MT-5`, `MG-3`–`MG-4`, `JG-2`–`JG-4`, `F8`, `J7`, `J9`–`J11`, the `0`/`-1` cases of `F2`/`J2`/`J3`, and the `J5` last-seat boundary. Wrote `ConcurrentJoinApiTests` (whole class) and updated `api-test-find-join.sh` and the README tables for find/join.
+
+Representative prompts (translated from Korean):
+- "Fetch the latest main, then check my part, find and join, against this rubric." (rubric pasted)
+- "Fix everything you listed, only for find and join, without conflicting with teammates' code, and document the partitions so nothing loses points. Write what was changed in the commit message."
+
+**Token usage (iteration 2):** about 50,000 tokens (input + output, estimate).
 
 ### Leave Study Group component (Ziyue Fang)
 

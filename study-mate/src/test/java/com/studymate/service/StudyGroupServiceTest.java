@@ -18,6 +18,7 @@ import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -235,6 +236,73 @@ public class StudyGroupServiceTest {
     assertThat(result.getNumMembers()).isEqualTo(sizeBefore + 1);
     assertThat(result.getMemberIds()).contains("new-member");
     verify(studyGroupRepository).save(studyGroup);
+  }
+
+  /**
+   * Partitions of joinGroupAtomically by the result of the atomic seat reservation.
+   *
+   * <pre>
+   * JG-2 seat reserved, new member    -> member added and saved; the count comes from the row
+   * JG-3 no seat (full, closed, gone) -> null, nothing read or saved
+   * JG-4 seat reserved, but the same student got in first through a concurrent request
+   *                                   -> seat given back, no duplicate id
+   * </pre>
+   *
+   * <p>AI-generated (Claude Code), reviewed by Hyunwoo Kang. See README "AI Documentation".
+   */
+  @Nested
+  class JoinGroupAtomic {
+
+    @Test
+    void seatReservedAddsMemberAndSaves() {
+      Student newcomer = new Student();
+      newcomer.setStudentId("new-member");
+      StudyGroup afterReserve = copyWithCount(studyGroup, studyGroup.getNumMembers() + 1);
+      when(studyGroupRepository.reserveSeat(1L)).thenReturn(1);
+      when(studyGroupRepository.findById(1L)).thenReturn(Optional.of(afterReserve));
+      when(studyGroupRepository.save(afterReserve)).thenReturn(afterReserve);
+
+      StudyGroup result = studyGroupService.joinGroupAtomically(newcomer, 1L);
+
+      assertEquals(studyGroup.getNumMembers() + 1, result.getNumMembers());
+      assertTrue(result.getMemberIds().contains("new-member"));
+      verify(studyGroupRepository).save(afterReserve);
+    }
+
+    @Test
+    void noSeatLeftReturnsNullAndSavesNothing() {
+      when(studyGroupRepository.reserveSeat(1L)).thenReturn(0);
+
+      assertNull(studyGroupService.joinGroupAtomically(student2, 1L));
+      verify(studyGroupRepository, never()).findById(any());
+      verify(studyGroupRepository, never()).save(any());
+    }
+
+    @Test
+    void concurrentDuplicateJoinGivesSeatBack() {
+      StudyGroup afterReserve = copyWithCount(studyGroup, studyGroup.getNumMembers() + 1);
+      afterReserve.getMemberIds().add(student2.getStudentId());
+      final int membersBefore = afterReserve.getMemberIds().size();
+      when(studyGroupRepository.reserveSeat(1L)).thenReturn(1);
+      when(studyGroupRepository.findById(1L)).thenReturn(Optional.of(afterReserve));
+      when(studyGroupRepository.save(afterReserve)).thenReturn(afterReserve);
+
+      StudyGroup result = studyGroupService.joinGroupAtomically(student2, 1L);
+
+      assertEquals(studyGroup.getNumMembers(), result.getNumMembers());
+      assertEquals(membersBefore, result.getMemberIds().size());
+    }
+  }
+
+  /** Copies the fields joinGroup reads, with the member count the database would hold. */
+  private static StudyGroup copyWithCount(StudyGroup source, int numMembers) {
+    StudyGroup copy = new StudyGroup();
+    copy.setGroupId(source.getGroupId());
+    copy.setMaxMembers(source.getMaxMembers());
+    copy.setRecruiting(source.isRecruiting());
+    copy.setMemberIds(new ArrayList<>(source.getMemberIds()));
+    copy.setNumMembers(numMembers);
+    return copy;
   }
 
   @Nested
