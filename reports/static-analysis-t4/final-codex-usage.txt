@@ -1,0 +1,16 @@
+Kevin Chuang — final T4 Codex measurement checkpoint
+Local Codex Desktop usage metadata through 2026-12-07T21:53:31-05:00 (America/New_York).
+
+Scope                             Input         Cached*      Output       Total
+StudyMate incl. final verification  20,403,329  19,632,640  58,530  20,461,859
+PrepPal assessment/testing           3,399,857  3,352,448  13,367  3,413,224
+Combined                             23,803,186  22,985,088  71,897  23,875,083
+Final verification turn to cutoff   2,895,685  2,636,032  5,489  2,901,174
+
+* Cached input is included in input; reasoning is included in output.
+Count one usage record per response ID. Group by root turn and separate
+StudyMate from PrepPal. Do not sum cumulative snapshots. The final-turn
+subtotal is included in the StudyMate row. The snapshot excludes subsequent
+responses, unrelated sessions, and unavailable Iteration 1 and ChatGPT
+usage. The earlier measured report remains intact at
+../static-analysis-t4/codex-usage.txt. No session content or IDs are included.

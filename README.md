@@ -1209,7 +1209,7 @@ AI-assisted code and tests are marked with inline attribution comments.
 - “Verify boundary values and database persistence.”
 - “Perform static analysis to identify potential correctness issues.”
 
-**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [measured usage report](reports/static-analysis-t4/codex-usage.txt) records the local session totals separately.
+**Token usage:** Self-reported estimates are approximately 1.9M processed tokens for StudyMate and 800k for PrepPal, including cached input and repeated context. Exact ChatGPT and Iteration 1 token usage is unavailable. The [measured usage report](reports/static-analysis-t4/codex-usage.txt) and [final verification checkpoint](reports/static-analysis-t4/final-codex-usage.txt) record the local session totals separately.
 
 ### Study Preference component (Ugorji Benjamin Barrah)
 
@@ -1249,7 +1249,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 
 ## 13. Final Verification
 
-**Iteration 2 (final) project-wide record**, run from `study-mate/` on December 7, 2026 with every component merged (main `0fddba1` plus this release's changes):
+**Iteration 2 (final) project-wide record**, run from `study-mate/` on December 7, 2026 with every component merged. The CI evidence for PR #44 and merged main `382b959cf42c0016fb9390fa27ae0c3609b0180b` have the same `study-mate` tree (`d6c25482a35424430705ecccf6666c33339280c0`):
 
 | Check | Command | Result | Report |
 |---|---|---|---|
@@ -1258,7 +1258,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Tests and coverage | `./mvnw -B verify` | 541 tests, 0 failures, 0 errors; 96.34% branch coverage | [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) |
 | CI (adds the PostgreSQL Failsafe suite) | GitHub Actions `-Ppostgres-api verify` | Checkstyle 0, PMD 0; 536 Surefire + 56 Failsafe tests, 0 failures; 97.97% branch coverage | [reports/ci/pr44-d0bdd3e/ci-summary.md](reports/ci/pr44-d0bdd3e/ci-summary.md) |
 
-See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the latest PostgreSQL-profile run and before/after reports.
+See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the registration-specific PostgreSQL run and before/after reports.
 
 Iteration 1 project-wide record, run from `study-mate/` with every component merged:
 
