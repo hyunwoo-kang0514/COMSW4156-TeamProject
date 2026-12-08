@@ -579,8 +579,8 @@ Failsafe too. The recorded PostgreSQL run is in
 
 ### Test Coverage
 - **Tool:** JaCoCo (`jacoco-maven-plugin` 0.8.14), configured in `study-mate/pom.xml`; the report is generated during `./mvnw verify`.
-- **Result (final, iteration 2):** **96.34% branch coverage (237 of 246 branches)** and 97.65% line coverage over all main code from the full suite (541 tests), above the 80% target.
-- **Checked-in reports:** final: [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) and [reports/t4-final/jacoco-coverage.xml](reports/t4-final/jacoco-coverage.xml); CI: the JaCoCo files under [reports/ci/](reports/ci/). Iteration 1 (91.01%, 162 of 178 branches): [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv) and [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
+- **Result (final, iteration 2):** in CI, the full suite (536 Surefire tests plus 56 PostgreSQL Failsafe tests) reaches **97.97% branch coverage (241 of 246 branches)**. Locally, `./mvnw verify` without the PostgreSQL profile reaches 96.34% (237 of 246). Both are above the 80% target.
+- **Checked-in reports:** final: [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) and [reports/t4-final/jacoco-coverage.xml](reports/t4-final/jacoco-coverage.xml); CI: [reports/ci/pr44-d0bdd3e/site/jacoco/](reports/ci/pr44-d0bdd3e/site/jacoco/jacoco.csv). Iteration 1 (91.01%, 162 of 178 branches): [reports/jacoco-coverage.csv](reports/jacoco-coverage.csv) and [reports/jacoco-coverage.xml](reports/jacoco-coverage.xml). The HTML report is regenerated at `study-mate/target/site/jacoco/index.html`.
 
 ### Bugs found by the tests and fixed
 - `POST /api/join` had two `@RequestBody` parameters and failed over real HTTP; it now takes a `JoinGroupRequest`.
@@ -1013,7 +1013,7 @@ The job starts a PostgreSQL 17 service container and runs these steps from `stud
 3. Download the `ci-reports-<sha>` artifact from the run page for the raw reports.
 4. To reproduce CI locally, run the same commands from `study-mate/`, with the PostgreSQL environment from Section 6 for the Failsafe suite. Then run `scripts/ci-summary.sh` for the same table.
 
-**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. That includes the run for the tagged release.
+**Committed CI reports** are under [`reports/ci/`](reports/ci/): one folder per recorded run, holding the summary and the raw reports from the artifact. [`reports/ci/pr44-d0bdd3e/`](reports/ci/pr44-d0bdd3e/ci-summary.md) is the run for the iteration 2 release code (PR #44, run 47974924473). The tagged release commit differs from it only by these committed report files. The CI run on the release tag itself is listed under **Actions → CI**.
 
 ---
 
@@ -1249,7 +1249,7 @@ All AI-authored or AI-debugged code in this component is marked inline with the 
 | Style | `./mvnw -B checkstyle:check` | 0 violations | [reports/t4-final/checkstyle-result.xml](reports/t4-final/checkstyle-result.xml) |
 | Static analysis | `./mvnw -B compile pmd:check` | 0 violations | [reports/t4-final/pmd.xml](reports/t4-final/pmd.xml) |
 | Tests and coverage | `./mvnw -B verify` | 541 tests, 0 failures, 0 errors; 96.34% branch coverage | [reports/t4-final/jacoco-coverage.csv](reports/t4-final/jacoco-coverage.csv) |
-| CI (adds the PostgreSQL Failsafe suite) | GitHub Actions `-Ppostgres-api verify` | see the committed run | [reports/ci/](reports/ci/) |
+| CI (adds the PostgreSQL Failsafe suite) | GitHub Actions `-Ppostgres-api verify` | Checkstyle 0, PMD 0; 536 Surefire + 56 Failsafe tests, 0 failures; 97.97% branch coverage | [reports/ci/pr44-d0bdd3e/ci-summary.md](reports/ci/pr44-d0bdd3e/ci-summary.md) |
 
 See the [Register Student T4 clean verification](reports/register-student-t4/verification.txt) for the latest PostgreSQL-profile run and before/after reports.
 
