@@ -493,52 +493,6 @@ Fails if any test fails, if Checkstyle finds a single violation, or if PMD finds
 
 ## 6. Testing
 
-### Create Study Group testing
-
-#### Unit partitions
-
-The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCreationTests.java) call `createStudyGroup()` with shared fixtures. B marks a boundary value. Cases that share a parameterized test use the input in the fourth column to identify the individual invocation.
-
-| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
-|---|---|---|---|---|---|
-| G-U01 | Missing request | Invalid | `null` | Reject before lookup or save | `rejectsNullRequestWithoutLookingUpStudentOrSaving` |
-| G-U02 | Missing or nonpositive creator ID | Invalid | `null`, −1, 0 (B) | Reject before lookup or save | `rejectsMissingOrNonpositiveCreatorId` |
-| G-U03 | Unknown creator | Invalid | ID 7 with no matching record | Report missing student and skip save | `rejectsUnknownCreatorWithoutSaving` |
-| G-U04 | Incomplete creator profile | Invalid | Blank school or null student identifier | Reject and skip save | `rejectsCreatorWithoutRequiredProfileInformation` |
-| G-U05 | Missing name or course | Invalid | Null or blank text | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U06 | Missing or undersized capacity | Invalid | Null or 1 (B: below minimum) | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U07 | Minimum capacity | Valid | 2 (B) | Save group with capacity 2 | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
-| G-U08 | Supported meeting mode | Valid | ONLINE, IN_PERSON, HYBRID with surrounding spaces; capacity 4 | Trim text, save group with creator as first member and recruiting open | `createsGroupWithServerDefaultsAndReturnsRepositoryResult` |
-| G-U09 | Unsupported or missing mode | Invalid | Null, blank, ANY | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U10 | Missing or incomplete schedule | Invalid | Null or empty list (B: zero slots), null slot, missing day/start/end | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U11 | Nonpositive slot duration | Invalid | 14:00–14:00 (B), 16:00–14:00 | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U12 | Same-day overlap | Invalid | Partial overlap in either direction, containing interval, identical slots | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U13 | Compatible time slots | Valid | Monday slots touch at 16:00 (B); Tuesday repeats Monday's hours | Retain all three slots | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
-| G-U14 | Invalid study styles | Invalid | Null or empty list, null or blank entry, duplicate after trimming | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
-| G-U15 | Mutable request data | Valid | Edit original schedule and clear both input lists after creation | Group retains original schedules and styles | `savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest` |
-| G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
-| G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
-| G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
-| G-U19 | Registered creator at or just above the minimum positive ID | Valid | 1 (B: minimum), 2 (B: one above) | Save group with the creator as its first member | `acceptsRegisteredCreatorAtPositiveIdBoundary` |
-
-#### API partitions for `POST /api/groups`
-
-G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/studymate/controller/StudyGroupCreationApiTests.java). The [live HTTP tests](study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java) check persistence and read-back. G-A11 uses [MockMvc and H2](study-mate/src/test/java/com/studymate/FindJoinIntegrationTest.java) to exercise the controller, services, and repositories together.
-
-| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
-|---|---|---|---|---|---|
-| G-A01 | Valid authenticated request | Valid | Registered key, existing creator, complete group | 200 with saved group | `bindsJsonCallsServiceAndReturnsSavedGroup` |
-| G-A02 | Missing key | Invalid | Header omitted | 401; skip creation | `rejectsMissingKeyBeforeCallingService` |
-| G-A03 | Blank key | Invalid | Empty string or one space | 401; skip creation | `rejectsBlankKeyBeforeCallingValidator` |
-| G-A04 | Unknown key | Invalid | `invalid-key` | 401; skip creation | `rejectsKeyWhenValidatorReturnsFalse` |
-| G-A05 | Unknown creator | Invalid | Valid key; creator lookup fails | 404 with error | `mapsMissingStudentToNotFound` |
-| G-A06 | Invalid group fields | Invalid | Service reports capacity below minimum | 400 with validation error | `mapsInvalidGroupToBadRequest` |
-| G-A07 | Unreadable body | Invalid | Empty body, invalid JSON, array, bad ID/day/time | 400 before creation | `rejectsMissingOrMalformedJsonBeforeCallingService` |
-| G-A08 | Unexpected JSON field | Invalid | Server-owned field or misspelling such as `studySytles` | 400 before creation | `rejectsForbiddenOrMisspelledJsonFields` |
-| G-A09 | Unsupported media type | Invalid | `text/plain` | 415 before creation | `rejectsUnsupportedContentType` |
-| G-A10 | Read after creation | Valid | Create group, then find with matching preference | Find response includes created group | `createdGroupIsReturnedByMatchingEndpoint` |
-| G-A11 | Two clients share persisted group data | Valid | Owner creates; second student with a distinct API key searches | 200; returned group ID equals the ID from creation | `findReturnsGroupCreatedThroughApi` |
-
 ### Unit Testing
 - **Frameworks:** JUnit 5 (Jupiter) as the test framework and runner (through Maven Surefire), Mockito for test doubles (`@Mock`/`@InjectMocks` with `MockitoExtension`), AssertJ for fluent assertions, and Spring MockMvc for in-memory HTTP tests of the controller. All come in through `spring-boot-starter-webmvc-test` and `spring-boot-starter-data-jpa-test` in `study-mate/pom.xml`.
 - **Configuration:** `study-mate/pom.xml` (dependencies, Surefire, JaCoCo), `study-mate/src/test/resources/application.properties` (H2 test datasource), and `study-mate/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker` (selects Mockito's subclass mock maker so no JVM agent is needed).
@@ -630,6 +584,52 @@ Failsafe too. The recorded PostgreSQL run is in
 - `POST /api/` crashed on every call (Hibernate could not save a `@MapsId` entity with a preset id); the service now attaches the student and saves a managed entity.
 - Missing students or preferences on `POST /api/`, `PUT /api/{id}`, and `GET /api/{id}` returned `500`; they now return `404`.
 - The local H2 seed did not advance the id counters, so registering a student or creating a group on the demo database failed with a primary-key error; the seed now restarts the counters.
+
+### Create Study Group testing (Iteration 2)
+
+#### Unit partitions
+
+The [service tests](study-mate/src/test/java/com/studymate/service/StudyGroupCreationTests.java) call `createStudyGroup()` with shared fixtures. B marks a boundary value. Cases that share a parameterized test use the input in the fourth column to identify the individual invocation.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| G-U01 | Missing request | Invalid | `null` | Reject before lookup or save | `rejectsNullRequestWithoutLookingUpStudentOrSaving` |
+| G-U02 | Missing or nonpositive creator ID | Invalid | `null`, −1, 0 (B) | Reject before lookup or save | `rejectsMissingOrNonpositiveCreatorId` |
+| G-U03 | Unknown creator | Invalid | ID 7 with no matching record | Report missing student and skip save | `rejectsUnknownCreatorWithoutSaving` |
+| G-U04 | Incomplete creator profile | Invalid | Blank school or null student identifier | Reject and skip save | `rejectsCreatorWithoutRequiredProfileInformation` |
+| G-U05 | Missing name or course | Invalid | Null or blank text | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U06 | Missing or undersized capacity | Invalid | Null or 1 (B: below minimum) | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U07 | Minimum capacity | Valid | 2 (B) | Save group with capacity 2 | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
+| G-U08 | Supported meeting mode | Valid | ONLINE, IN_PERSON, HYBRID with surrounding spaces; capacity 4 | Trim text, save group with creator as first member and recruiting open | `createsGroupWithServerDefaultsAndReturnsRepositoryResult` |
+| G-U09 | Unsupported or missing mode | Invalid | Null, blank, ANY | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U10 | Missing or incomplete schedule | Invalid | Null or empty list (B: zero slots), null slot, missing day/start/end | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U11 | Nonpositive slot duration | Invalid | 14:00–14:00 (B), 16:00–14:00 | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U12 | Same-day overlap | Invalid | Partial overlap in either direction, containing interval, identical slots | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U13 | Compatible time slots | Valid | Monday slots touch at 16:00 (B); Tuesday repeats Monday's hours | Retain all three slots | `acceptsMinimumCapacityAdjacentTimesAndSameTimesOnDifferentDays` |
+| G-U14 | Invalid study styles | Invalid | Null or empty list, null or blank entry, duplicate after trimming | Reject and skip save | `rejectsInvalidGroupWithoutSaving` |
+| G-U15 | Mutable request data | Valid | Edit original schedule and clear both input lists after creation | Group retains original schedules and styles | `savedGroupDoesNotShareMutableScheduleOrStyleDataWithRequest` |
+| G-U16 | Repeated creation | Valid | Same request twice | Save two distinct groups | `repeatedRequestsSaveTwoFreshGroups` |
+| G-U17 | Storage failure | Valid input | Repository throws on save | Propagate failure | `propagatesDatabaseFailureInsteadOfReportingSuccess` |
+| G-U18 | Capacity immediately above minimum | Valid | 3 (B) | Save group with capacity 3 | `acceptsCapacityOneAboveMinimum` |
+| G-U19 | Registered creator at or just above the minimum positive ID | Valid | 1 (B: minimum), 2 (B: one above) | Save group with the creator as its first member | `acceptsRegisteredCreatorAtPositiveIdBoundary` |
+
+#### API partitions for `POST /api/groups`
+
+G-A01 through G-A09 exercise the [HTTP controller](study-mate/src/test/java/com/studymate/controller/StudyGroupCreationApiTests.java). The [live HTTP tests](study-mate/src/test/java/com/studymate/api/LiveStudyMateApiTests.java) check persistence and read-back. G-A11 uses [MockMvc and H2](study-mate/src/test/java/com/studymate/FindJoinIntegrationTest.java) to exercise the controller, services, and repositories together.
+
+| ID | Partition | Valid/Invalid | Test values (B = boundary) | Expected | Test |
+|---|---|---|---|---|---|
+| G-A01 | Valid authenticated request | Valid | Registered key, existing creator, complete group | 200 with saved group | `bindsJsonCallsServiceAndReturnsSavedGroup` |
+| G-A02 | Missing key | Invalid | Header omitted | 401; skip creation | `rejectsMissingKeyBeforeCallingService` |
+| G-A03 | Blank key | Invalid | Empty string or one space | 401; skip creation | `rejectsBlankKeyBeforeCallingValidator` |
+| G-A04 | Unknown key | Invalid | `invalid-key` | 401; skip creation | `rejectsKeyWhenValidatorReturnsFalse` |
+| G-A05 | Unknown creator | Invalid | Valid key; creator lookup fails | 404 with error | `mapsMissingStudentToNotFound` |
+| G-A06 | Invalid group fields | Invalid | Service reports capacity below minimum | 400 with validation error | `mapsInvalidGroupToBadRequest` |
+| G-A07 | Unreadable body | Invalid | Empty body, invalid JSON, array, bad ID/day/time | 400 before creation | `rejectsMissingOrMalformedJsonBeforeCallingService` |
+| G-A08 | Unexpected JSON field | Invalid | Server-owned field or misspelling such as `studySytles` | 400 before creation | `rejectsForbiddenOrMisspelledJsonFields` |
+| G-A09 | Unsupported media type | Invalid | `text/plain` | 415 before creation | `rejectsUnsupportedContentType` |
+| G-A10 | Read after creation | Valid | Create group, then find with matching preference | Find response includes created group | `createdGroupIsReturnedByMatchingEndpoint` |
+| G-A11 | Two clients share persisted group data | Valid | Owner creates; second student with a distinct API key searches | 200; returned group ID equals the ID from creation | `findReturnsGroupCreatedThroughApi` |
 
 ### Leave Study Group testing (Iteration 2)
 
@@ -896,6 +896,37 @@ Fixture state at the time of this run: student `hk3382` (key `test-key-1`) has a
 All 9/9 matched the documented contract in Section 3. The same 9 cases are automated in `study-mate/scripts/api-test-find-join.sh`.
 
 ---
+
+### Deployed API verification (Cloud Run and Cloud SQL)
+
+From the repository root, run the [GCP verification script](study-mate/scripts/verify-gcp-api.py) with Python 3:
+
+```bash
+python3 study-mate/scripts/verify-gcp-api.py
+```
+
+The script calls the [public deployment](https://studymate-api-1049323201647.us-east1.run.app/api/health) from outside GCP. Each run creates three fictional students, one preference, and one group in the hosted database under a unique course name. These records remain after the run. The test keeps student keys in memory and exits with an error if an expected status or membership check fails.
+
+**Recorded run, December 7, 2026.** All 17 requests completed with the expected status. Course `GCP-164c76814521`, group ID `11`, searching student database ID `28`.
+
+| Operation | Expected | Observed |
+|---|---|---|
+| Check health and register owner, member, and visitor | 200; three 201 responses with distinct keys | Passed |
+| Create with capacity 1, then with capacity 2 | 400; then 200 with only the owner in the group | Passed |
+| Find using an invalid key, an unknown ID, and a student without preferences | 401, 404, 400 respectively | Passed |
+| Save the member’s matching preference, then find the owner’s group | 201; then 200 with group 11 and one member | Passed |
+| Join with an invalid key, join with the member’s key, then repeat | 401; then 200 twice, with exactly the owner and member both times | Passed |
+| Attempt to join the full group as the visitor | 400 | Passed |
+| Leave as the member, then find again in a separate request | 200 twice; both responses show only the owner | Passed |
+
+The recorded read-back used the deployed API. For an independent database check, open the `studymate` database in Cloud SQL Studio and run the query below, substituting the group ID printed by a fresh run. Expect one row with `num_members = 1` and the test owner's student identifier. This SQL check was not executed in the recorded run.
+
+```sql
+SELECT g.group_id, g.num_members, m.member_ids
+FROM study_group AS g
+LEFT JOIN study_group_member_ids AS m ON m.study_group_group_id = g.group_id
+WHERE g.group_id = 11;
+```
 
 ## 8. Style Checking + Self-Documenting Code
 
