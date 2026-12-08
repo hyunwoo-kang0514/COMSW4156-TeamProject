@@ -712,6 +712,23 @@ public class MatchingServiceTest {
         assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(0);
       }
 
+      /**
+       * MO-10 (invalid, SA-03): a slot with a missing day or time is skipped instead of throwing,
+       * and the remaining valid slots still count. AI-generated (Claude Code), reviewed by Hyunwoo
+       * Kang.
+       */
+      @Test
+      void incompleteSlotsAreSkipped() {
+        TimeSlot noStart = slot(DayOfWeek.MONDAY, 14, 0, 16, 0);
+        noStart.setStartTime(null);
+        TimeSlot noDay = slot(DayOfWeek.MONDAY, 14, 0, 16, 0);
+        noDay.setDay(null);
+        List<TimeSlot> pref =
+            java.util.Arrays.asList(noStart, null, slot(DayOfWeek.MONDAY, 14, 0, 15, 0));
+        List<TimeSlot> group = List.of(noDay, slot(DayOfWeek.MONDAY, 14, 0, 16, 0));
+        assertThat(matchingService.getOverlapMinutes(pref, group)).isEqualTo(60);
+      }
+
       /** MO-9 (boundary): a one-minute overlap is the smallest positive result. AI-generated
        * (Claude Code), reviewed by Hyunwoo Kang.
        */
